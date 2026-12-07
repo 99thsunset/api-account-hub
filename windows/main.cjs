@@ -1,0 +1,307 @@
+'use strict';
+
+const { app, BrowserWindow, ipcMain, dialog, clipboard, safeStorage, Menu, powerMonitor } = require('electron');
+const fs = require('node:fs');
+const path = require('node:path');
+const { pathToFileURL } = require('node:url');
+const { Store, atomicWrite } = require('./lib/store.cjs');
+const d = require('./lib/domain.cjs');
+const backup = require('./lib/backup.cjs');
+const { probe } = require('./lib/probe.cjs');
+const { PortalBrowsers } = require('./lib/browser.cjs');
+
+app.setName('APIAccountHubWindows');
+const testMode = process.env.API_ACCOUNT_HUB_SMOKE_TEST === '1' && !app.isPackaged;
+if (testMode) app.setPath('userData', fs.mkdtempSync(path.join(app.getPath('temp'), 'api-account-hub-windows-smoke-')));
+const rendererFile = path.join(__dirname, 'renderer', 'index.html');
+const rendererURL = pathToFileURL(rendererFile).href;
+let mainWindow;
+let store;
+let browsers;
+let scheduler;
+let scheduling = false;
+let quitting = false;
+let maintenance = false;
+const operations = new Map();
+
+function state() {
+  return { ...store.state(), busy: Object.fromEntries(operations), version: app.getVersion(),
+    launchAtLogin: process.platform === 'win32' && app.getLoginItemSettings().openAtLogin,
+    platform: process.platform, dataDirectory: app.getPath('userData') };
+}
+function changed() { if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('hub:state', state()); }
+function notify(message, error = false) {
+  if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('hub:notice', { message, error });
+}
+function ensureIdle() { if (operations.size || maintenance || scheduling) throw new Error('有同步、测试或签到任务正在执行，请等待完成后再修改资料。'); }
+
+async function operation(id, label, perform) {
+  if (operations.has(id)) throw new Error('此账号或 Key 已有任务正在执行。');
+  operations.set(id, label); changed();
+  try { return await perform(); }
+  finally { operations.delete(id); changed(); }
+}
+
+function copySecret(value) {
+  if (!value) throw new Error('尚未保存此凭据，请先编辑资料。');
+  clipboard.writeText(value);
+  const timer = setTimeout(() => { if (clipboard.readText() === value) clipboard.clear(); }, 45000);
+  timer.unref();
+  return { message: '已复制；45 秒后会清除仍未被替换的剪贴板内容。' };
+}
+
+async function runProbe(input) {
+  const { provider, account, key } = store.find(input.providerID, input.accountID, input.keyID);
+  if (!key) throw new Error('请选择要测试的 API Key。');
+  if (operations.has(account.id)) throw new Error('此账号正在同步或签到，请等待完成。');
+  return operation(key.id, '正在测试', async () => {
+    let result;
+    let failure;
+    try { result = await probe(provider.baseURL, store.secret(key.id)); }
+    catch (error) { failure = error; }
+    store.transaction((next) => {
+      const current = store.find(provider.id, account.id, key.id, next).key;
+      current.lastConnectionTest = { testedAt: d.now(), succeeded: !failure };
+      if (result) current.availableModels = result.models;
+    });
+    if (failure) throw failure;
+    return result;
+  });
+}
+
+async function runSync(input) {
+  const { account } = store.find(input.providerID, input.accountID);
+  if (account.keys.some((k) => operations.has(k.id))) throw new Error('此账号有 Key 正在测试，请等待完成。');
+  return operation(account.id, '正在同步', async () => {
+    const payload = await browsers.sync(input.providerID, account.id);
+    store.transaction((next) => {
+      const current = store.find(input.providerID, account.id, null, next).account;
+      if (payload.keys !== undefined) {
+        const seen = new Set();
+        for (const remote of payload.keys) {
+          let entry = current.keys.find((k) => next.credentials.some((c) => c.account === k.id && c.value === remote.secret));
+          if (!entry) {
+            entry = { id: d.uuid(), name: remote.name, isEnabled: true, availableModels: [], createdAt: d.now() };
+            current.keys.push(entry);
+            next.credentials.push({ account: entry.id, value: remote.secret });
+          }
+          entry.portalSyncStatus = 'synced';
+          seen.add(entry.id);
+        }
+        for (const key of current.keys) if (key.portalSyncStatus !== 'manual' && !seen.has(key.id)) key.portalSyncStatus = 'missingFromPortal';
+      }
+      if (payload.balance) { current.balance = payload.balance.value; current.balanceUnit = payload.balance.unit; }
+      if (payload.models !== undefined) current.syncedModels = payload.models;
+      current.lastSyncedAt = d.now();
+    });
+    const completed = ['keys', 'balance', 'models'].filter((key) => payload[key] !== undefined)
+      .map((key) => ({ keys: 'Key', balance: '余额', models: '站点模型' })[key]);
+    return { message: `已同步${completed.join('、')}。${payload.failures.join(' ')}` };
+  });
+}
+
+async function runCheckIn(input) {
+  const { account } = store.find(input.providerID, input.accountID);
+  if (d.sameDay(account.checkInRecord?.completedAt)) return { status: 'alreadyCompleted', message: '今日已签到。' };
+  if (account.keys.some((k) => operations.has(k.id))) throw new Error('此账号有 Key 正在测试，请等待完成。');
+  return operation(account.id, '正在签到', async () => {
+    const attemptedAt = d.now();
+    store.transaction((next) => {
+      const current = store.find(input.providerID, account.id, null, next).account;
+      current.checkInRecord = { ...current.checkInRecord, attemptedAt, status: 'uncertain' };
+    });
+    let reply;
+    try { reply = await browsers.checkIn(input.providerID, account.id); }
+    catch { reply = { status: 'uncertain' }; }
+    if (!d.statuses.has(reply?.status)) reply = { status: 'uncertain' };
+    store.transaction((next) => {
+      const current = store.find(input.providerID, account.id, null, next).account;
+      current.checkInRecord = { ...current.checkInRecord, attemptedAt, status: reply.status,
+        ...(['succeeded', 'alreadyCompleted'].includes(reply.status) ? { completedAt: d.now() } : {}) };
+      if (['succeeded', 'alreadyCompleted'].includes(reply.status) && typeof reply.balanceValue === 'string') {
+        current.balance = reply.balanceValue; current.balanceUnit = String(reply.balanceUnit ?? '');
+      }
+    });
+    const messages = {
+      succeeded: '签到成功。', alreadyCompleted: '今日已签到。', needsLogin: '请在网页登录窗口登录后重试。',
+      needsVerification: '请在网页登录窗口完成人工验证或授权后重试。', needsGitHubCredentials: '请在网页登录窗口登录 GitHub，或在账号设置中保存 GitHub 凭据。',
+      requiresRelogin: '请重新登录官网领取额度。', creditNotClaimed: '已登录，官网尚未确认今日额度。',
+      notEnabled: '站点未开放签到。', unsupported: '未识别签到方式，可在账号设置中指定页面与按钮。',
+      uncertain: '签到结果待确认，请先在官网核对，避免重复提交。', failed: '签到失败，请核对官网状态。'
+    };
+    return { status: reply.status, message: messages[reply.status] };
+  });
+}
+
+async function automaticCheckIns() {
+  if (scheduling || quitting || operations.size || maintenance) return;
+  scheduling = true;
+  try {
+    const now = new Date();
+    const due = store.data.providers.flatMap((p) => p.accounts.filter((a) => {
+      const s = a.checkInSettings;
+      return s?.isEnabled && now.getHours() * 60 + now.getMinutes() >= s.hour * 60 + s.minute
+        && !d.sameDay(a.checkInRecord?.attemptedAt, now);
+    }).map((a) => ({ providerID: p.id, accountID: a.id })));
+    for (const item of due) {
+      if (quitting) break;
+      try { const result = await runCheckIn(item); notify(result.message, !['succeeded', 'alreadyCompleted'].includes(result.status)); }
+      catch { notify('自动签到未完成，请在账号详情中查看状态后重试。', true); }
+    }
+  } finally { scheduling = false; }
+}
+
+async function exportJSON(input) {
+  let contents;
+  let name = 'APIAccountHub-all-information.json';
+  if (input.keyID) {
+    const { provider, account, key } = store.find(input.providerID, input.accountID, input.keyID);
+    contents = { version: 1, exportedAt: new Date().toISOString(), providerName: provider.name, websiteURL: provider.websiteURL,
+      baseURL: provider.baseURL, accountName: account.name, loginUsername: account.loginUsername,
+      key: { ...key, apiKey: store.secret(key.id) ?? null } };
+    name = 'APIAccountHub-key.json';
+  } else {
+    const providers = structuredClone(store.data.providers);
+    for (const p of providers) for (const a of p.accounts) {
+      a.loginPassword = store.secret(`provider.${a.id}.login-password`) ?? null;
+      a.githubPassword = store.secret(`provider.${a.id}.agentrouter.github-password`) ?? null;
+      a.githubTOTPSecret = store.secret(`provider.${a.id}.agentrouter.github-totp`) ?? null;
+      for (const k of a.keys) k.apiKey = store.secret(k.id) ?? null;
+    }
+    contents = { version: 1, exportedAt: new Date().toISOString(), providers };
+  }
+  const selected = await dialog.showSaveDialog(mainWindow, { title: '导出 JSON（包含所选范围的明文凭据）',
+    defaultPath: name, filters: [{ name: 'JSON 文件', extensions: ['json'] }] });
+  if (selected.canceled) return { canceled: true };
+  atomicWrite(selected.filePath, JSON.stringify(contents, null, 2));
+  return { message: 'JSON 已导出，包含明文凭据，请妥善保管。' };
+}
+
+async function action(name, input = {}) {
+  if (typeof name !== 'string' || !input || typeof input !== 'object' || Array.isArray(input)) throw new Error('操作参数无效。');
+  if (name === 'getState') return state();
+  if (maintenance) throw new Error('正在恢复资料，请稍后重试。');
+  if (name === 'openPortal') { await browsers.open(input.providerID, input.accountID); return { message: '已打开此账号的独立网页登录窗口。' }; }
+  if (name === 'probe') return runProbe(input);
+  if (name === 'sync') return runSync(input);
+  if (name === 'checkIn') return runCheckIn(input);
+  if (name === 'copy') {
+    const { provider, account, key } = store.find(input.providerID, input.accountID, input.keyID);
+    if (input.kind === 'apiAddress') { clipboard.writeText(provider.baseURL); return { message: '已复制 API 地址。' }; }
+    if (input.kind === 'username' && account) { clipboard.writeText(account.loginUsername || ''); return { message: '已复制登录账号。' }; }
+    if (input.kind === 'password' && account) return copySecret(store.secret(`provider.${account.id}.login-password`));
+    if (input.kind === 'key' && key) return copySecret(store.secret(key.id));
+    throw new Error('不支持的复制操作。');
+  }
+  if (name === 'exportJSON') return exportJSON(input);
+  if (name === 'backup') {
+    const snapshot = structuredClone(store.data);
+    snapshot.createdAt = d.now();
+    const archive = await backup.encrypt(snapshot, input.password);
+    const selected = await dialog.showSaveDialog(mainWindow, { title: '保存加密备份', defaultPath: `APIAccountHub-${new Date().toISOString().slice(0, 10)}.iapibackup`,
+      filters: [{ name: 'APIAccountHub 加密备份', extensions: ['iapibackup', 'json'] }] });
+    if (selected.canceled) return { canceled: true };
+    atomicWrite(selected.filePath, archive);
+    return { message: '加密备份已保存，可在 Windows 或 macOS 版本中恢复。' };
+  }
+  if (name === 'restore') {
+    ensureIdle();
+    const selected = await dialog.showOpenDialog(mainWindow, { title: '打开 macOS 或 Windows 加密备份', properties: ['openFile'],
+      filters: [{ name: '加密备份', extensions: ['iapibackup', 'json', 'apiaccountbackup', 'backup'] }, { name: '所有文件', extensions: ['*'] }] });
+    if (selected.canceled) return { canceled: true };
+    const file = selected.filePaths[0];
+    if (fs.statSync(file).size > backup.MAX_ARCHIVE) throw new Error('备份文件超过允许大小。');
+    const snapshot = await backup.decrypt(fs.readFileSync(file), input.password);
+    const counts = d.summary(snapshot.providers);
+    const confirmation = await dialog.showMessageBox(mainWindow, { type: 'warning', title: '确认恢复备份',
+      message: `将恢复 ${counts.providerCount} 个站点、${counts.accountCount} 个账号和 ${counts.keyCount} 个 Key。`,
+      detail: '这会替换当前保存的全部资料和凭据，并清除当前账号的网页登录会话。建议先创建当前资料的加密备份。',
+      buttons: ['取消', '替换并恢复'], defaultId: 0, cancelId: 0, noLink: true });
+    if (confirmation.response !== 1) return { canceled: true };
+    ensureIdle();
+    const previousIDs = store.data.providers.flatMap((p) => p.accounts.map((a) => a.id));
+    const nextIDs = snapshot.providers.flatMap((p) => p.accounts.map((a) => a.id));
+    maintenance = true;
+    try {
+      browsers.closeAll();
+      for (const id of new Set([...previousIDs, ...nextIDs])) await browsers.remove(id);
+      store.commit(snapshot, true); changed();
+    } finally { maintenance = false; }
+    return { message: '备份已恢复，请重新登录各账号的官网。' };
+  }
+  if (name === 'launchAtLogin') {
+    if (process.platform !== 'win32') throw new Error('登录启动设置仅在 Windows 上可用。');
+    if (typeof input.enabled !== 'boolean') throw new Error('登录启动设置无效。');
+    app.setLoginItemSettings({ openAtLogin: input.enabled, path: process.execPath });
+    changed(); return { message: input.enabled ? '已启用登录 Windows 时启动。' : '已关闭登录 Windows 时启动。' };
+  }
+  ensureIdle();
+  const previous = structuredClone(store.data.providers);
+  const result = store.mutate(name, input);
+  changed();
+  const nextAccounts = new Map(store.data.providers.flatMap((p) => p.accounts.map((a) => [a.id, p.websiteURL])));
+  for (const provider of previous) for (const account of provider.accounts) {
+    if (!nextAccounts.has(account.id) || nextAccounts.get(account.id) !== provider.websiteURL) {
+      try { await browsers.remove(account.id); }
+      catch { notify('资料已保存，但清除旧网页登录会话失败；请退出后重试。', true); }
+    }
+  }
+  return result;
+}
+
+function createWindow() {
+  mainWindow = new BrowserWindow({ width: 1280, height: 850, minWidth: 820, minHeight: 600,
+    show: !testMode,
+    title: 'API 账号聚合', backgroundColor: '#f2f7fc', icon: path.join(__dirname, 'assets', 'icon.png'),
+    webPreferences: { preload: path.join(__dirname, 'preload.cjs'), contextIsolation: true, sandbox: true,
+      nodeIntegration: false, webSecurity: true, spellcheck: false, backgroundThrottling: !testMode } });
+  mainWindow.webContents.on('will-navigate', (event, url) => { if (url !== rendererURL) event.preventDefault(); });
+  mainWindow.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+  mainWindow.on('closed', () => { if (!quitting) app.quit(); });
+  Menu.setApplicationMenu(Menu.buildFromTemplate([
+    ...(process.platform === 'darwin' ? [{ role: 'appMenu' }] : []),
+    { label: '编辑', submenu: [{ role: 'undo' }, { role: 'redo' }, { type: 'separator' }, { role: 'cut' }, { role: 'copy' }, { role: 'paste' }, { role: 'selectAll' }] },
+    { label: '显示', submenu: [{ role: 'zoomIn' }, { role: 'zoomOut' }, { role: 'resetZoom' }, { role: 'togglefullscreen' }] }
+  ]));
+  mainWindow.loadFile(rendererFile);
+}
+
+ipcMain.handle('hub:action', async (event, name, input) => {
+  if (!mainWindow || event.sender !== mainWindow.webContents || event.senderFrame !== mainWindow.webContents.mainFrame
+    || event.senderFrame.url !== rendererURL) return { ok: false, error: '不允许的请求来源。' };
+  try { return { ok: true, value: await action(name, input) }; }
+  catch (error) { return { ok: false, error: error.message || '操作未完成，请重试。' }; }
+});
+
+if (!app.requestSingleInstanceLock()) app.quit();
+else {
+  app.on('second-instance', () => { if (mainWindow) { mainWindow.restore(); mainWindow.show(); mainWindow.focus(); } });
+  app.whenReady().then(async () => {
+    try {
+      const mockVault = testMode && process.platform !== 'win32';
+      if (!mockVault && !await safeStorage.isAsyncEncryptionAvailable()) throw new Error('Windows 系统凭据加密暂不可用，无法安全保存资料。');
+      const vault = mockVault ? { encrypt: (value) => Buffer.from(value), decrypt: (value) => value.toString() }
+        : { encrypt: (value) => safeStorage.encryptString(value), decrypt: (value) => safeStorage.decryptString(value) };
+      store = new Store(app.getPath('userData'), vault);
+      browsers = new PortalBrowsers(store, { busy: (id) => operations.has(id), notify,
+        trace: testMode ? (message) => console.log('SMOKE_BROWSER', message) : undefined,
+        action: (name, input) => action(name, input).then((result) => { if (result.message) notify(result.message); }).catch((e) => notify(e.message, true)) });
+      createWindow();
+      if (testMode) {
+        mainWindow.webContents.once('did-finish-load', async () => {
+          try {
+            await require('./test/desktop-smoke.cjs')({ mainWindow, browsers, store, action });
+            browsers.closeAll(); app.exit(0);
+          } catch (error) { console.error('SMOKE_FAILED', error.stack); browsers.closeAll(); app.exit(1); }
+        });
+      } else {
+        scheduler = setInterval(() => automaticCheckIns().catch(() => notify('自动签到检查失败，请重启应用后重试。', true)), 60000);
+        scheduler.unref();
+        powerMonitor.on('resume', () => automaticCheckIns().catch(() => notify('唤醒后签到检查失败，请手动重试。', true)));
+        setTimeout(() => automaticCheckIns().catch(() => notify('启动后签到检查失败，请手动重试。', true)), 5000).unref();
+      }
+    } catch (error) { dialog.showErrorBox('无法启动 API 账号聚合', error.message); app.quit(); }
+  });
+  app.on('before-quit', () => { quitting = true; clearInterval(scheduler); browsers?.closeAll(); });
+  app.on('window-all-closed', () => app.quit());
+}

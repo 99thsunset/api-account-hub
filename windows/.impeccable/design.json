@@ -1,0 +1,98 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-12-07T10:11:56.110Z",
+  "title": "Design System: APIAccountHub Windows",
+  "extensions": {
+    "shadows": [
+      {
+        "name": "dialog",
+        "value": "0 18px 70px #183a6533",
+        "purpose": "编辑与备份对话框"
+      },
+      {
+        "name": "notice",
+        "value": "0 8px 30px #27456720",
+        "purpose": "操作结果通知"
+      }
+    ],
+    "motion": [
+      {
+        "name": "state-transition",
+        "value": "150ms ease",
+        "purpose": "按钮与展开状态，遵循减少动画偏好"
+      }
+    ],
+    "breakpoints": [
+      {
+        "name": "compact-desktop",
+        "value": "1050px"
+      }
+    ]
+  },
+  "components": [
+    {
+      "name": "主按钮",
+      "kind": "button",
+      "refersTo": "button-primary",
+      "description": "当前区域主要操作",
+      "html": "<button class=\"ds-primary\">添加账号</button>",
+      "css": ".ds-primary{font:14px 'Segoe UI',sans-serif;background:var(--accent,#295cc7);color:#fff;border:1px solid var(--accent,#295cc7);border-radius:7px;min-height:36px;padding:7px 13px;cursor:pointer}.ds-primary:hover{background:var(--accent-hover,#1d49a5)}.ds-primary:active{background:#1d49a5}.ds-primary:focus-visible{outline:3px solid #80a9f0;outline-offset:3px}"
+    },
+    {
+      "name": "次级按钮",
+      "kind": "button",
+      "description": "同步、签到和编辑等常规操作",
+      "html": "<button class=\"ds-secondary\">同步数据</button>",
+      "css": ".ds-secondary{font:14px 'Segoe UI',sans-serif;background:#fff;color:var(--ink,#20334c);border:1px solid var(--line,#d5e0ee);border-radius:7px;min-height:36px;padding:7px 13px;cursor:pointer}.ds-secondary:hover{background:#f0f5fc;border-color:#afc2df}.ds-secondary:active{background:#e3edfa}.ds-secondary:focus-visible{outline:3px solid #80a9f0;outline-offset:3px}"
+    },
+    {
+      "name": "文本输入",
+      "kind": "input",
+      "description": "账号与站点资料字段",
+      "html": "<input class=\"ds-input\" aria-label=\"账号名称\" placeholder=\"账号名称\">",
+      "css": ".ds-input{font:14px 'Segoe UI',sans-serif;color:var(--ink,#20334c);background:#fff;border:1px solid #bacbdf;border-radius:6px;padding:8px 10px;min-height:38px;caret-color:var(--accent,#295cc7)}.ds-input::placeholder{color:#62758c}.ds-input:focus-visible{outline:3px solid #80a9f0;outline-offset:3px;border-color:var(--accent,#295cc7)}"
+    },
+    {
+      "name": "当前导航",
+      "kind": "nav",
+      "description": "当前选择的工作台或站点",
+      "html": "<button class=\"ds-nav\" aria-current=\"page\">工作台</button>",
+      "css": ".ds-nav{font:600 14px 'Segoe UI',sans-serif;color:var(--accent,#295cc7);background:var(--accent-soft,#e9f0fc);border:1px solid transparent;border-radius:7px;min-height:42px;padding:7px 13px;text-align:left;width:210px;cursor:pointer}.ds-nav:hover{border-color:#afc2df}.ds-nav:active{background:#e3edfa}.ds-nav:focus-visible{outline:3px solid #80a9f0;outline-offset:3px}"
+    },
+    {
+      "name": "模型标签",
+      "kind": "chip",
+      "description": "完整可换行的模型名称",
+      "html": "<span class=\"ds-model\">example-model</span>",
+      "css": ".ds-model{display:inline-block;font:11px 'Cascadia Code',Consolas,monospace;color:var(--ink,#20334c);background:#fff;border:1px solid var(--line,#d5e0ee);border-radius:5px;padding:4px 8px;overflow-wrap:anywhere}"
+    },
+    {
+      "name": "账号面板",
+      "kind": "card",
+      "refersTo": "account-panel",
+      "description": "账号级资料与操作的白色容器",
+      "html": "<section class=\"ds-account\"><h2>测试账号</h2><p>登录、同步、签到与 API Key</p></section>",
+      "css": ".ds-account{font:14px 'Segoe UI',sans-serif;color:var(--ink,#20334c);background:#fff;border:1px solid var(--line,#d5e0ee);border-radius:10px;padding:20px 23px}.ds-account h2{font-size:19px;font-weight:650;line-height:1.5;margin:0}.ds-account p{font-size:12px;line-height:1.7;color:var(--muted,#52677f);margin:12px 0 0}"
+    }
+  ],
+  "narrative": {
+    "northStar": "本地 API 工作台",
+    "overview": "延续 macOS 蓝白视觉与 iApi 图标，以站点、账号和密钥的操作效率为中心。",
+    "keyCharacteristics": [
+      "系统字体",
+      "蓝色主操作",
+      "白色账号面板",
+      "明确文字状态",
+      "掩码密钥"
+    ],
+    "rules": [],
+    "dos": [
+      "保留清晰的信息层级和执行反馈",
+      "在窄窗口中换行操作区域"
+    ],
+    "donts": [
+      "不显示明文凭据",
+      "不混合站点目录与 Key 模型权限"
+    ]
+  }
+}

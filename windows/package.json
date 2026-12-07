@@ -1,0 +1,43 @@
+{
+  "name": "api-account-hub-windows",
+  "version": "0.1.0",
+  "private": true,
+  "description": "API 账号聚合 Windows x64 桌面版",
+  "author": "APIAccountHub",
+  "license": "UNLICENSED",
+  "main": "main.cjs",
+  "scripts": {
+    "prestart": "node scripts/prepare.cjs",
+    "start": "electron .",
+    "test": "node --test test/*.test.cjs",
+    "check": "node scripts/check.cjs",
+    "smoke": "node scripts/run-smoke.cjs",
+    "build:win": "node scripts/prepare.cjs && electron-builder --win zip --x64",
+    "build:installer": "node scripts/prepare.cjs && electron-builder --win nsis --x64"
+  },
+  "devDependencies": {
+    "electron": "45.6.1",
+    "electron-builder": "26.18.0"
+  },
+  "build": {
+    "appId": "com.apiaccounthub.windows",
+    "productName": "API账号聚合",
+    "executableName": "APIAccountHub",
+    "asar": true,
+    "directories": { "output": "dist", "buildResources": "assets" },
+    "files": ["main.cjs", "preload.cjs", "lib/**", "renderer/**", "assets/**", "package.json"],
+    "win": {
+      "target": [{ "target": "zip", "arch": ["x64"] }],
+      "icon": "assets/icon.ico",
+      "signExecutable": false,
+      "artifactName": "APIAccountHub-${version}-windows-${arch}.${ext}"
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "deleteAppDataOnUninstall": false,
+      "artifactName": "APIAccountHub-${version}-windows-${arch}-setup.${ext}"
+    }
+  }
+}

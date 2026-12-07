@@ -10,3 +10,8 @@ build/
 *.key
 __pycache__/
 *.py[cod]
+windows/node_modules/
+windows/dist/
+windows/assets/PortalCheckIn.js
+windows/assets/AgentRouterGitHubLogin.js
+.impeccable/review/windows/

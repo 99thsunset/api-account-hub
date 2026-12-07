@@ -1,0 +1,73 @@
+# API 账号聚合 · Windows 64 位
+
+独立的 Electron 桌面版本，支持 Windows 10 / 11 x64，复用 macOS 版的签到与 AgentRouter GitHub 登录脚本。现有 SwiftUI 应用继续独立构建。
+
+## 使用
+
+解压 `APIAccountHub-0.1.0-windows-x64.zip` 到固定目录，然后运行 `APIAccountHub.exe`。请保留同一目录内的全部运行时文件，不能单独复制 EXE。首次版本未进行 Windows 代码签名，也未接入自动更新。
+
+也可从 [Windows v0.1.0 Release](https://github.com/99thsunset/api-account-hub/releases/tag/windows-v0.1.0) 下载 `APIAccountHub-0.1.0-windows-x64-setup.exe`，安装到当前 Windows 用户目录。Release 同时提供便携版 ZIP 与 SHA-256 校验文件。
+
+1. 添加中转站，填写官网和 API 请求地址，例如 `https://api.example.com/v1`。
+2. 添加账号，再添加 API Key；也可打开该账号的“网页登录”，登录后点击主窗口或浏览器菜单的“同步数据”。
+3. 使用“测试”检查 `/models`；Key 可搜索、筛选、批量测试、复制、编辑、停用和导出。
+4. 在账号设置中配置每日签到。自动签到只在应用运行、系统未休眠时执行；下次启动或唤醒后检查当天到期任务。
+
+## macOS 与 Windows 迁移
+
+在原版本的设置里创建 `.iapibackup` 加密备份，在目标版本的“数据与设置 → 恢复加密备份”中打开，并输入原备份密码。恢复前显示站点、账号和 Key 数量，确认后替换当前资料。浏览器登录会话需要重新建立。
+
+备份协议与现有 Swift `BackupArchive` 一致：PBKDF2-HMAC-SHA256 600,000 次、AES-256-GCM、16 字节盐、12 字节 nonce，以及相同的关联认证数据。可在 macOS 开发机运行双向兼容验证，直接编译仓库现有 Swift 实现：
+
+```sh
+node scripts/verify-backup-interop.cjs
+```
+
+## 功能与边界
+
+- 多站点、多账号、多 Key；工作台统计、账号余额和站点模型目录。
+- 每账号独立、持久的浏览器 Cookie 与存储。官网密码只在登记官网同源的可见登录表单中填写，不自动提交。浏览器不具备 Node.js 或应用 IPC 权限。
+- 登录同步优先解析页面已经成功返回的同源 JSON，再探测已知 Sub2API、New API / One API 接口。支持自定义同源相对接口及 JSON 字段路径。Sub2API Key 分页上限 1000 条，分页失败、结果不完整或合并超过 2 MB 时不写入部分列表。
+- Key 的 `/models` 结果和站点模型目录分开展示；测试超时 15 秒、最大响应 2 MB，拒绝重定向。
+- 手动、每日和可中止的串行批量签到，复用已知平台的签到脚本。每日先保存尝试记录，自动任务当天只尝试一次。结果不确定时提示核对官网，不自动重复提交。
+- AgentRouter GitHub 登录支持按账号启用保存的用户名、密码和可选 Base32 TOTP 密钥，遇到 CAPTCHA 或未支持的验证交给用户处理。网页登录只允许登记官网和 GitHub；其他第三方 OAuth 域名尚未适配。
+- 加密备份、恢复、单 Key JSON 导出、全部 JSON 导出、登录 Windows 时启动。
+- 登录启动依赖应用所在路径；移动便携版后，应关闭再开启该选项。
+- 关闭主窗口会退出应用并停止定时任务。
+
+## 本地数据
+
+数据目录为 `%APPDATA%\APIAccountHubWindows`。`state.enc.json` 包含使用 Electron `safeStorage` / Windows DPAPI 加密的资料与凭据，文件先写入临时文件、同步落盘后再原子替换。系统加密不可用或资料无法解密时停止启动，不覆盖原文件。
+
+本地加密与当前 Windows 用户绑定。移动原始资料文件到其他用户或电脑无法解密，应使用加密备份迁移。账号网页登录会话位于同一用户数据目录下的隔离 Chromium 分区；不要将整个目录作为可分享的备份。
+
+明文密码和 API Key 不返回主窗口列表，仅用于用户触发的复制、导出、登录填写、接口测试和备份。复制凭据后，45 秒时若剪贴板仍为原内容，则清除。JSON 导出包含明文凭据，请自行妥善保管。HTTP 站点会在界面提示未加密传输。
+
+## 开发与构建
+
+需要 Node.js 24 和 npm；安装依赖时使用仓库锁定版本。
+
+```sh
+cd windows
+npm ci
+node node_modules/electron/install.js
+npm start
+npm run check
+npm test
+npm run smoke
+npm run build:win
+```
+
+`npm run smoke` 使用临时资料和本机合成门户，验证主窗口 IPC、账号 Cookie 隔离、登录填写、同步、单次签到、Key 表单及 860px 窗口布局；不会读取已有 macOS 或 Windows 账号资料。Windows 上还使用真实 DPAPI 本地存储，macOS 上使用测试凭据适配器以避免访问系统钥匙串。
+
+`build:win` 输出 `dist/APIAccountHub-0.1.0-windows-x64.zip`，可以从 macOS 交叉构建。Windows 上还可生成 NSIS 安装包：
+
+```powershell
+npm run build:installer
+```
+
+`.github/workflows/windows.yml` 在 Windows runner 上执行语法检查、单元测试、共享脚本回归和桌面冒烟测试，并上传 ZIP / 安装包作为 Actions artifact；不自动发布 Release。
+
+资源准备脚本会从 `Sources/APIAccountHub/Resources` 复制签到脚本并核对字节一致性。修改共享脚本后，重新执行 `npm start` 或构建即可更新副本。
+
+Windows 自动构建流程会验证系统凭据加密、桌面交互和安装包生成。实际用户会话中的登录启动、安装与卸载过程，以及真实中转站 OAuth / 签到仍需相应环境验证。macOS 上的桌面测试与 Windows 交叉打包不能替代这些验证。

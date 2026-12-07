@@ -4,11 +4,13 @@
 
 ## Platform
 
-macOS native desktop app
+macOS native desktop app, with an independent Windows x64 Electron application in windows/
 
 ## Stack
 
 SwiftUI native macOS desktop app. Credentials use the existing owner-only local vault to avoid repeated system Keychain authorization prompts.
+
+The Windows version uses Electron with a sandboxed renderer, per-account persistent browser partitions, Windows DPAPI-encrypted local state, and the same portable encrypted-backup protocol. It reuses the macOS portal check-in and AgentRouter GitHub JavaScript resources without changing the SwiftUI architecture.
 
 ## Users
 
@@ -41,7 +43,7 @@ Keep API relay addresses and their keys organized in one local desktop tool. Suc
 - The app can register to launch at macOS login so its in-process check-in scheduler can run while the user session and Mac remain active. It does not run while the app is quit or the Mac is asleep.
 - Sparkle checks a signed GitHub Releases appcast, verifies the appcast and update archive with an embedded Ed25519 public key, and asks before installing updates. Releases preserve the bundle identifier and local Application Support data.
 - Portal sync reports observed New API / One API or Sub2API interface patterns and the data categories successfully read. This is interface evidence, not a guarantee that every deployment of a platform uses the same routes.
-- Cross-platform support, cloud sync, API proxying, and key rotation are out of scope. Other portal implementations can use discovered same-origin requests or optional endpoint and field mappings.
+- Windows 10/11 x64 support is implemented independently in windows/. Cloud sync, API proxying, and key rotation remain out of scope. Other portal implementations can use discovered same-origin requests or optional endpoint and field mappings.
 
 ## Evidence on Hand
 

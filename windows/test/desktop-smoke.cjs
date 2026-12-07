@@ -1,0 +1,107 @@
+'use strict';
+
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const http = require('node:http');
+const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+module.exports = async function desktopSmoke({ mainWindow, browsers, store, action }) {
+  const directory = path.resolve(__dirname, '..', '..', '.impeccable', 'review', 'windows');
+  fs.mkdirSync(directory, { recursive: true });
+  const evaluate = (source) => mainWindow.webContents.executeJavaScript(source, true);
+  const bridge = (name, input = {}) => evaluate(`window.hub.invoke(${JSON.stringify(name)},${JSON.stringify(input)})`);
+  const settle = async () => {
+    await evaluate('new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))');
+    await delay(150);
+  };
+  const capture = async (name) => { await settle(); fs.writeFileSync(path.join(directory, name), (await mainWindow.webContents.capturePage()).toPNG()); };
+  for (let i = 0; i < 50; i++) {
+    if (await evaluate("document.body.innerText.includes('添加第一个站点')")) break;
+    await delay(50);
+  }
+  assert.equal(await evaluate("document.body.innerText.includes('添加第一个站点')"), true);
+  assert.equal(await evaluate("typeof require === 'undefined'"), true);
+  await capture('empty.png');
+  let submissions = 0;
+  let authenticatedReads = 0;
+  const server = http.createServer((req, res) => {
+    const url = new URL(req.url, 'http://127.0.0.1');
+    if (url.pathname === '/portal') {
+      res.setHeader('Content-Type', 'text/html; charset=utf-8');
+      res.end(`<!doctype html><html><body><h1>合成测试门户</h1><form id="login"><input autocomplete="username" name="username"><input type="password" autocomplete="current-password"><button type="submit">登录</button></form><button id="checkin">签到</button><script>
+        document.querySelector('#login').addEventListener('submit',event=>{event.preventDefault();window.loginSubmitted=true});
+        document.querySelector('#checkin').addEventListener('click',()=>{document.querySelector('#checkin').innerText='今日已签到';fetch('/record-checkin',{method:'POST'})});
+        fetch('/api/user/self',{headers:{Authorization:'Bearer synthetic-browser-session'}});
+      </script></body></html>`);
+      return;
+    }
+    res.setHeader('Content-Type', 'application/json');
+    if (url.pathname === '/record-checkin') { submissions++; res.end('{}'); return; }
+    if (url.pathname === '/api/user/self') { res.end(JSON.stringify({ success: true, data: { balance: 12.5, currency: 'USD' } })); return; }
+    if (url.pathname === '/api/v1/keys') {
+      if (req.headers.authorization !== 'Bearer synthetic-browser-session') { res.writeHead(401); res.end('{}'); return; }
+      authenticatedReads++;
+      res.end(JSON.stringify({ data: { total: 2, items: [{ name: '开发测试 Key', key: 'synthetic-portal-key-a' }, { name: '备用测试 Key', key: 'synthetic-portal-key-b' }] } })); return;
+    }
+    if (url.pathname === '/api/v1/model-plaza') { res.end(JSON.stringify({ data: { groups: [{ models: ['example-model-a', 'example-model-b'] }] } })); return; }
+    res.writeHead(404); res.end('{}');
+  });
+  await new Promise((resolve, reject) => { server.once('error', reject); server.listen(0, '127.0.0.1', resolve); });
+  const origin = `http://127.0.0.1:${server.address().port}`;
+  try {
+    await bridge('saveProvider', { name: '合成测试站点', websiteURL: `${origin}/portal`, baseURL: `${origin}/v1` });
+    const p = store.data.providers[0];
+    await bridge('saveAccount', { providerID: p.id, name: '开发测试账号', loginUsername: 'synthetic-user', loginPassword: 'synthetic-login-password',
+      checkInSettings: { mode: 'page', buttonSelector: '#checkin' } });
+    const a = store.data.providers[0].accounts[0];
+    const ids = { providerID: p.id, accountID: a.id };
+    const first = await browsers.open(p.id, a.id, false);
+    await delay(300);
+    await browsers.fill(first, false);
+    const autofill = await browsers.evaluate(first, `({ user: document.querySelector('[name=username]').value === 'synthetic-user',
+      password: document.querySelector('[type=password]').value === 'synthetic-login-password', submitted: !!window.loginSubmitted,
+      nodeExposed: typeof require !== 'undefined', bridgeExposed: typeof window.hub !== 'undefined' })`);
+    assert.deepEqual(autofill, { user: true, password: true, submitted: false, nodeExposed: false, bridgeExposed: false });
+    await browsers.evaluate(first, "document.querySelector('#login').remove()");
+    await first.window.webContents.session.cookies.set({ url: origin, name: 'synthetic-cookie', value: 'first-account-only' });
+    await bridge('saveAccount', { providerID: p.id, name: '备用测试账号', loginUsername: 'synthetic-secondary' });
+    const secondAccount = store.data.providers[0].accounts[1];
+    const second = await browsers.open(p.id, secondAccount.id, false);
+    assert.equal((await second.window.webContents.session.cookies.get({ url: origin, name: 'synthetic-cookie' })).length, 0);
+    const forbiddenIPC = await first.window.webContents.executeJavaScript("typeof window.hub === 'undefined'");
+    assert.equal(forbiddenIPC, true);
+    await action('sync', ids);
+    assert.ok(authenticatedReads >= 1);
+    assert.equal(store.data.providers[0].accounts[0].keys.length, 2);
+    assert.equal(store.data.providers[0].accounts[0].balance, '12.5');
+    assert.deepEqual(store.data.providers[0].accounts[0].syncedModels, ['example-model-a', 'example-model-b']);
+    const checkIn = await action('checkIn', ids);
+    assert.equal(checkIn.status, 'succeeded');
+    const repeated = await action('checkIn', ids);
+    assert.equal(repeated.status, 'alreadyCompleted');
+    assert.equal(submissions, 1);
+    await evaluate(`document.querySelector('[data-action="provider"][data-provider="${p.id}"]').click()`);
+    await capture('desktop.png');
+    mainWindow.setContentSize(860, 740);
+    await capture('compact.png');
+    const noOuterOverflow = await evaluate('document.documentElement.scrollWidth <= window.innerWidth');
+    assert.equal(noOuterOverflow, true);
+    await evaluate(`document.querySelector('[data-action="addKey"][data-account="${a.id}"]').click()`);
+    assert.equal(await evaluate('document.querySelector("#editor").open'), true);
+    await evaluate(`document.querySelector('[name="name"]').value='表单测试 Key';document.querySelector('[name="secret"]').value='synthetic-form-key';document.querySelector('#editorForm').requestSubmit()`);
+    for (let i = 0; i < 50 && store.data.providers[0].accounts[0].keys.length !== 3; i++) await delay(50);
+    assert.equal(store.data.providers[0].accounts[0].keys.length, 3);
+    const formKey = store.data.providers[0].accounts[0].keys.find((k) => k.name === '表单测试 Key');
+    assert.ok(formKey);
+    await bridge('deleteKey', { ...ids, keyID: formKey.id });
+    assert.equal(store.secret(formKey.id), undefined);
+    await evaluate("document.querySelector('[data-action=batchCheckIn]').click();document.querySelectorAll('[name=batchAccount]').forEach(v=>v.checked=false);document.querySelector('#editorForm').requestSubmit()");
+    await settle();
+    assert.equal(await evaluate("document.querySelector('#dialogError').innerText.includes('至少选择') && !document.querySelector('#dialogSubmit').disabled"), true);
+    await evaluate("document.querySelector('#editor').close()");
+    console.log('SMOKE_RESULT', JSON.stringify({ ipcCRUD: true, rendererIsolation: true, portalIsolation: true, accountCookieIsolation: true,
+      originAutofillManualSubmit: true, authenticatedPortalSync: true, singleCheckInSubmission: true, keyForm: true,
+      compactLayout: true, emptyBatchRecoverable: true, runtime: process.platform, screenshotDirectory: directory }));
+  } finally { server.closeAllConnections(); await new Promise((resolve) => server.close(resolve)); }
+};
