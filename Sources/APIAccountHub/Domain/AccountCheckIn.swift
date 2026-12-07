@@ -1,0 +1,173 @@
+import Foundation
+
+enum AccountCheckInMode: String, Codable, CaseIterable, Identifiable, Sendable {
+    case automatic
+    case page
+    case background
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .automatic: "自动选择"
+        case .page: "网页点击"
+        case .background: "后台接口"
+        }
+    }
+}
+
+struct AccountCheckInSettings: Codable, Equatable, Sendable {
+    var isEnabled = false
+    var mode: AccountCheckInMode = .automatic
+    var hour = 9
+    var minute = 0
+    var pagePath = ""
+    var buttonSelector = ""
+
+    func validated() throws -> Self {
+        guard (0...23).contains(hour), (0...59).contains(minute) else {
+            throw AccountCheckInError.invalidSettings
+        }
+        var settings = self
+        settings.pagePath = try EndpointAddress.normalizedPortalEndpoint(pagePath)
+        guard URLComponents(string: settings.pagePath)?.query == nil else {
+            throw AccountCheckInError.invalidSettings
+        }
+        settings.buttonSelector = buttonSelector.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard settings.buttonSelector.utf8.count <= 500 else {
+            throw AccountCheckInError.invalidSettings
+        }
+        return settings
+    }
+
+    func isDue(record: AccountCheckInRecord?, now: Date, calendar: Calendar = .current) -> Bool {
+        guard isEnabled,
+              let scheduledAt = calendar.date(bySettingHour: hour, minute: minute, second: 0, of: now),
+              now >= scheduledAt else { return false }
+        return record.map { !calendar.isDate($0.attemptedAt, inSameDayAs: now) } ?? true
+    }
+}
+
+enum AccountCheckInStatus: String, Codable, Sendable {
+    case succeeded
+    case alreadyCompleted
+    case needsLogin
+    case needsVerification
+    case needsGitHubCredentials
+    case requiresRelogin
+    case notEnabled
+    case unsupported
+    case uncertain
+    case failed
+
+    var isSuccessful: Bool { self == .succeeded || self == .alreadyCompleted }
+
+    var title: String {
+        switch self {
+        case .succeeded: "签到成功"
+        case .alreadyCompleted: "今日已签到"
+        case .needsLogin: "需要重新登录"
+        case .needsVerification: "需要人工验证"
+        case .needsGitHubCredentials: "需要 GitHub 凭据"
+        case .requiresRelogin: "需要重新登录领取额度"
+        case .notEnabled: "站点未开放签到"
+        case .unsupported: "未识别签到方式"
+        case .uncertain: "签到结果待确认"
+        case .failed: "签到失败"
+        }
+    }
+
+    var guidance: String {
+        switch self {
+        case .succeeded, .alreadyCompleted: "今日签到已完成。"
+        case .needsLogin: "打开网页登录，完成登录后重试签到。"
+        case .needsVerification: "打开此账号的网页登录，完成 GitHub 授权、二次认证或人机验证后，再点一次签到。"
+        case .needsGitHubCredentials: "请在账号资料中启用 AgentRouter GitHub 重新登录，并填写 GitHub 用户名和密码后重试。"
+        case .requiresRelogin: "AgentRouter 通过退出后重新使用 GitHub 登录发放每日额度。可在账号资料中启用自动 GitHub 登录。"
+        case .notEnabled: "该站点已识别签到接口，但当前没有开放签到活动。"
+        case .unsupported: "没有识别到兼容的签到接口或页面按钮。可在签到设置中指定签到页面和按钮选择器。"
+        case .uncertain: "提交后的结果尚未确认，请先在官网核对今日签到状态。"
+        case .failed: "未能完成签到，请检查网络和官网状态后手动重试。"
+        }
+    }
+}
+
+struct AccountCheckInRecord: Codable, Equatable, Sendable {
+    var attemptedAt: Date
+    var completedAt: Date?
+    var status: AccountCheckInStatus
+
+    func completedToday(now: Date = .now, calendar: Calendar = .current) -> Bool {
+        completedAt.map { calendar.isDate($0, inSameDayAs: now) } ?? false
+    }
+}
+
+struct AccountCheckInResult: Sendable {
+    var status: AccountCheckInStatus
+    var balance: SyncedBalance?
+
+    init(status: AccountCheckInStatus, balance: SyncedBalance? = nil) {
+        self.status = status
+        self.balance = balance
+    }
+}
+
+struct BatchCheckInItem: Identifiable, Equatable {
+    enum State: Equatable {
+        case pending
+        case running
+        case completed(AccountCheckInStatus)
+        case failed(String)
+        case skipped(String)
+
+        var isFinished: Bool {
+            switch self {
+            case .pending, .running: false
+            case .completed, .failed, .skipped: true
+            }
+        }
+    }
+
+    let providerID: UUID
+    let providerName: String
+    let accountID: UUID
+    let accountName: String
+    var state: State = .pending
+
+    var id: UUID { accountID }
+}
+
+struct BatchCheckInProgress: Identifiable, Equatable {
+    let id = UUID()
+    var items: [BatchCheckInItem]
+    var isRunning = true
+    var isCancelling = false
+
+    var completedCount: Int { items.filter { $0.state.isFinished }.count }
+    var successfulCount: Int {
+        items.filter {
+            if case let .completed(status) = $0.state { return status.isSuccessful }
+            return false
+        }.count
+    }
+}
+
+enum AccountCheckInError: LocalizedError {
+    case invalidSettings
+    case alreadyRunning
+    case sessionUnavailable
+    case settingsChanged
+    case batchAlreadyRunning
+    case noBatchAccounts
+
+    var errorDescription: String? {
+        switch self {
+        case .invalidSettings: "签到设置无效，请使用官网内的相对页面路径和有效的执行时间。"
+        case .alreadyRunning: "此账号正在签到，请等待本次任务完成。"
+        case .sessionUnavailable: "签到浏览器未能加载，请打开网页登录后重试。"
+        case .settingsChanged: "站点或签到设置已变更，本次结果未写入，请检查官网签到状态。"
+        case .batchAlreadyRunning: "已有批量签到任务，请查看当前任务进度。"
+        case .noBatchAccounts: "没有可签到的账号，请先添加账号和官网地址。"
+        }
+    }
+}

@@ -1,0 +1,12 @@
+.build/
+.swiftpm/
+build/
+.DS_Store
+.env
+.env.*
+*.p8
+*.p12
+*.pem
+*.key
+__pycache__/
+*.py[cod]

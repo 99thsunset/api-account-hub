@@ -1,0 +1,48 @@
+import SwiftUI
+import Sparkle
+
+@main
+struct APIAccountHubApp: App {
+    @StateObject private var accountStore = AccountStore()
+    @StateObject private var updater = AppUpdater()
+
+    var body: some Scene {
+        WindowGroup {
+            ContentView(store: accountStore)
+                .frame(minWidth: 620, minHeight: 420)
+                .task { accountStore.startAutomaticCheckIns() }
+        }
+        .windowResizability(.contentMinSize)
+        .commands {
+            CommandGroup(after: .appInfo) {
+                Button("检查更新…", action: updater.checkForUpdates)
+            }
+        }
+
+        Settings {
+            PreferencesView(store: accountStore, updater: updater)
+        }
+    }
+}
+
+@MainActor
+final class AppUpdater: ObservableObject {
+    @Published var automaticallyChecksForUpdates: Bool {
+        didSet { controller.updater.automaticallyChecksForUpdates = automaticallyChecksForUpdates }
+    }
+
+    private let controller: SPUStandardUpdaterController
+
+    init() {
+        controller = SPUStandardUpdaterController(
+            startingUpdater: true,
+            updaterDelegate: nil,
+            userDriverDelegate: nil
+        )
+        automaticallyChecksForUpdates = controller.updater.automaticallyChecksForUpdates
+    }
+
+    func checkForUpdates() {
+        controller.checkForUpdates(nil)
+    }
+}

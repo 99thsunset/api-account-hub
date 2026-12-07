@@ -1,0 +1,283 @@
+function installPortalCheckIn(expectedOrigin) {
+    if (location.origin !== expectedOrigin || window.__iApiCheckIn) return;
+    const loginTriggeredCheckIn = ['agentrouter.org', 'ps.air-outer.com']
+        .includes(new URL(expectedOrigin).hostname.toLowerCase());
+
+    // Session headers stay inside this account's WebView and are never sent to Swift.
+    const sessionHeaders = {};
+    const headerNames = new Set(['authorization', 'new-api-user', 'x-csrf-token', 'x-xsrf-token']);
+    const originalFetch = window.fetch;
+    const originalOpen = XMLHttpRequest.prototype.open;
+    const originalSend = XMLHttpRequest.prototype.send;
+    const originalSetHeader = XMLHttpRequest.prototype.setRequestHeader;
+    const requests = new WeakMap();
+    const controllers = new Set();
+    let cancelled = false;
+
+    const sameOrigin = (rawURL) => {
+        try {
+            const url = new URL(rawURL, location.href);
+            return url.origin === expectedOrigin ? url : null;
+        } catch (_) {
+            return null;
+        }
+    };
+    const rememberHeaders = (url, method, headers, status) => {
+        if (!url || method !== 'GET' || status < 200 || status >= 300
+            || !url.pathname.includes('/api/')) return;
+        new Headers(headers).forEach((value, name) => {
+            if (headerNames.has(name.toLowerCase()) && value.length <= 8192) {
+                sessionHeaders[name.toLowerCase()] = value;
+            }
+        });
+    };
+    window.fetch = function(input, init) {
+        const url = sameOrigin(typeof input === 'string' || input instanceof URL ? String(input) : input?.url);
+        const method = String(init?.method || input?.method || 'GET').toUpperCase();
+        const headers = new Headers(init?.headers || input?.headers || {});
+        const promise = originalFetch.apply(this, arguments);
+        promise.then((response) => rememberHeaders(url, method, headers, response.status)).catch(() => {});
+        return promise;
+    };
+    XMLHttpRequest.prototype.open = function(method, url) {
+        requests.set(this, { url: sameOrigin(String(url)), method: String(method).toUpperCase(), headers: {} });
+        return originalOpen.apply(this, arguments);
+    };
+    XMLHttpRequest.prototype.setRequestHeader = function(name, value) {
+        const request = requests.get(this);
+        if (request && headerNames.has(String(name).toLowerCase())) request.headers[name] = value;
+        return originalSetHeader.apply(this, arguments);
+    };
+    XMLHttpRequest.prototype.send = function() {
+        const request = requests.get(this);
+        if (request) this.addEventListener('load', () => {
+            rememberHeaders(request.url, request.method, request.headers, this.status);
+        }, { once: true });
+        return originalSend.apply(this, arguments);
+    };
+
+    const result = (status, extra = {}) => ({ status, ...extra });
+    const visible = (element) => element.getClientRects().length > 0
+        && getComputedStyle(element).visibility !== 'hidden'
+        && getComputedStyle(element).display !== 'none';
+    const label = (element) => (element.innerText || element.getAttribute('aria-label') || element.title || '')
+        .trim().replace(/\s+/g, ' ');
+    const completedText = /^(?:今日已签到|今天已签到|已签到|签到成功|checked[ -]?in(?: today)?|already checked[ -]?in(?: today)?|check[ -]?in successful)[.!！。]?$/i;
+    const actionText = /^(?:签到|每日签到|今日签到|立即签到|签到领(?:取)?奖励|打卡|check[ -]?in|daily check[ -]?in|check[ -]?in now)[!！]?$/i;
+    const requiresLogin = () => /(?:^|\/)(?:login|sign-in|signin)(?:\/|$)/i.test(location.pathname)
+        || [...document.querySelectorAll('input[type="password"]')].some(visible);
+    const requiresVerification = () => {
+        const solved = [...document.querySelectorAll('[name="cf-turnstile-response"], [name="g-recaptcha-response"]')]
+            .some((field) => field.value?.length > 0);
+        return !solved && [...document.querySelectorAll('iframe[src*="challenges.cloudflare.com"], iframe[src*="recaptcha"], .cf-turnstile, .g-recaptcha')]
+            .some(visible);
+    };
+    const responseReason = (body) => {
+        const reason = body?.reason || body?.data?.reason || body?.error?.reason || '';
+        return typeof reason === 'string' ? reason : '';
+    };
+    const failureStatus = (body, fallback) => {
+        const message = String(body?.message || body?.msg || body?.error || '');
+        const reason = responseReason(body);
+        if (/DAILY_CHECKIN_DISABLED|CHECKIN_DISABLED|CHECK_IN_DISABLED|check-in feature is not enabled|签到功能未(?:启用|开放)/i.test(`${reason} ${message}`)) return 'notEnabled';
+        if (/captcha|turnstile|人机|验证码/i.test(message)) return 'needsVerification';
+        if (/unauthori[sz]ed|not logged|login required|未登录|登录已过期|登录失效/i.test(message)) return 'needsLogin';
+        return fallback;
+    };
+    const readJSON = async (response) => {
+        if (!/json/i.test(response.headers.get('Content-Type') || '')) return null;
+        const reader = response.body?.getReader();
+        if (!reader) return null;
+        const chunks = [];
+        let length = 0;
+        try {
+            while (true) {
+                const { done, value } = await reader.read();
+                if (done) break;
+                length += value.byteLength;
+                if (length > 256000) {
+                    await reader.cancel();
+                    return null;
+                }
+                chunks.push(value);
+            }
+        } finally {
+            reader.releaseLock();
+        }
+        const bytes = new Uint8Array(length);
+        let offset = 0;
+        for (const chunk of chunks) {
+            bytes.set(chunk, offset);
+            offset += chunk.byteLength;
+        }
+        try { return JSON.parse(new TextDecoder().decode(bytes)); } catch (_) { return null; }
+    };
+    const request = async (path, method = 'GET') => {
+        const url = sameOrigin(path);
+        if (cancelled || location.origin !== expectedOrigin || !url
+            || !/(?:\/api\/user\/(?:checkin|self)|\/api\/status|\/api\/v1\/(?:user\/checkin|redeem\/checkin(?:\/status)?))$/.test(url.pathname)) {
+            return { status: 0, body: null };
+        }
+        const controller = new AbortController();
+        controllers.add(controller);
+        const timer = setTimeout(() => controller.abort(), 15000);
+        try {
+            const response = await originalFetch.call(window, url.href, {
+                method, credentials: 'include', redirect: 'error', cache: 'no-store',
+                headers: { ...sessionHeaders, Accept: 'application/json' }, signal: controller.signal
+            });
+            return { status: response.status, body: await readJSON(response) };
+        } catch (_) {
+            return { status: 0, body: null };
+        } finally {
+            clearTimeout(timer);
+            controllers.delete(controller);
+        }
+    };
+    const apiState = (response, protocol) => {
+        const { status, body } = response;
+        if (status === 404 || status === 405) return 'unsupported';
+        if (status === 401) return 'needsLogin';
+        if (status === 403) return failureStatus(body, 'failed');
+        if (status < 200 || status >= 300 || !body) return 'failed';
+        const success = protocol === 'new-api' ? body.success === true : body.code === 0 || body.code === '0';
+        if (!success) return failureStatus(body, 'failed');
+        const data = body.data;
+        const checked = protocol === 'new-api'
+            ? data?.stats?.checked_in_today
+            : protocol === 'xingchi' ? data?.claimed_today
+                : protocol === 'apifuli' ? data?.checked_in : data?.checked_in_today;
+        if (data?.enabled === false) return 'notEnabled';
+        if (data?.enabled !== true || typeof checked !== 'boolean') return 'failed';
+        return checked ? 'alreadyCompleted' : 'ready';
+    };
+    const finiteAmount = (value) => (typeof value === 'number' || typeof value === 'string')
+        && String(value).trim() !== '' && Number.isFinite(Number(value));
+
+    const background = async (prefix) => {
+        if (location.origin !== expectedOrigin) return result('needsLogin');
+        if (requiresLogin()) return result('needsLogin');
+        const timezone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'Asia/Shanghai';
+        const siteMonth = new Intl.DateTimeFormat('en-CA', {
+            timeZone: 'Asia/Shanghai', year: 'numeric', month: '2-digit'
+        }).formatToParts(new Date());
+        const checkinMonth = `${siteMonth.find((part) => part.type === 'year')?.value}-${siteMonth.find((part) => part.type === 'month')?.value}`;
+        const candidates = [
+            { protocol: 'new-api', status: '/api/user/checkin', submit: '/api/user/checkin' },
+            { protocol: 'xingchi', status: `/api/v1/user/checkin?timezone=${encodeURIComponent(timezone)}`, submit: '/api/v1/user/checkin' },
+            { protocol: 'sub2api-pro', status: '/api/v1/redeem/checkin/status', submit: '/api/v1/redeem/checkin' },
+            {
+                protocol: 'apifuli',
+                status: `/api/v1/redeem/checkin?month=${encodeURIComponent(checkinMonth)}&page=1&page_size=20`,
+                submit: '/api/v1/redeem/checkin'
+            }
+        ];
+        const prefixes = prefix ? [prefix, ''] : [''];
+        let failure = 'unsupported';
+        for (const candidate of candidates) {
+            for (const base of prefixes) {
+                const statusPath = base + candidate.status;
+                const state = apiState(await request(statusPath), candidate.protocol);
+                if (state === 'alreadyCompleted') return result(state);
+                if (state !== 'ready') {
+                    if (state !== 'unsupported') failure = state;
+                    continue;
+                }
+                if (candidate.protocol === 'new-api') {
+                    const site = await request(base + '/api/status');
+                    if (site.body?.data?.turnstile_check === true || site.body?.data?.turnstile_enabled === true) {
+                        return result('needsVerification', { allowPageFallback: true });
+                    }
+                }
+                // Exactly one write. After a timeout only the status endpoint is read again.
+                const submitted = await request(base + candidate.submit, 'POST');
+                const body = submitted.body;
+                const data = body?.data;
+                if (candidate.protocol === 'xingchi' && responseReason(body) === 'CHECKIN_ALREADY_CLAIMED') {
+                    return result('alreadyCompleted');
+                }
+                const success = submitted.status >= 200 && submitted.status < 300 && (
+                    candidate.protocol === 'new-api'
+                        ? body?.success === true && typeof data?.checkin_date === 'string' && finiteAmount(data?.quota_awarded)
+                        : candidate.protocol === 'xingchi'
+                            ? (body?.code === 0 || body?.code === '0') && finiteAmount(data?.amount)
+                                && Number(data.amount) >= 0 && data?.status?.claimed_today === true
+                        : candidate.protocol === 'apifuli'
+                            ? body?.code === 0 && finiteAmount(data?.reward) && Number(data.reward) >= 0
+                        : body?.code === 0 && finiteAmount(data?.new_balance) && typeof data?.checked_in_at === 'string'
+                );
+                if (success) {
+                    if (candidate.protocol === 'sub2api-pro') return result('succeeded', { balanceValue: String(data.new_balance) });
+                    if (candidate.protocol === 'xingchi') return result('succeeded');
+                    if (candidate.protocol === 'apifuli') {
+                        const confirmed = apiState(await request(statusPath), candidate.protocol);
+                        return result(confirmed === 'alreadyCompleted' ? 'succeeded' : 'uncertain');
+                    }
+                    const profile = await request(base + '/api/user/self');
+                    const quota = profile.body?.success === true ? profile.body?.data?.quota : null;
+                    return result('succeeded', finiteAmount(quota) ? { balanceValue: String(quota), balanceUnit: '额度' } : {});
+                }
+                const confirmed = apiState(await request(statusPath), candidate.protocol);
+                if (confirmed === 'alreadyCompleted') return result('alreadyCompleted');
+                return result(failureStatus(body, 'uncertain'));
+            }
+        }
+        if (failure === 'unsupported' && loginTriggeredCheckIn) return result('requiresRelogin');
+        return result(failure, { allowPageFallback: ['unsupported', 'failed', 'needsLogin', 'needsVerification'].includes(failure) });
+    };
+
+    const page = async (selector, allowNavigation) => {
+        if (location.origin !== expectedOrigin || requiresLogin()) return result('needsLogin');
+        let button = null;
+        for (let attempt = 0; attempt < 20; attempt++) {
+            if (cancelled) return result('uncertain');
+            if (requiresLogin()) return result('needsLogin');
+            const controls = [...document.querySelectorAll('button, [role="button"], a[href]')].filter(visible);
+            if (controls.some((control) => completedText.test(label(control)))) return result('alreadyCompleted');
+            if (requiresVerification()) return result('needsVerification');
+            let matches;
+            try {
+                matches = selector
+                    ? [...document.querySelectorAll(selector)].filter(visible)
+                    : controls.filter((control) => actionText.test(label(control)));
+            } catch (_) {
+                return result('failed');
+            }
+            const buttons = matches.filter((control) => control.matches('button, [role="button"], input[type="button"], input[type="submit"]'));
+            if (buttons.length > 1) return result('unsupported');
+            button = buttons[0];
+            if (button && !button.disabled && button.getAttribute('aria-disabled') !== 'true') break;
+            if (allowNavigation) {
+                const link = matches.find((control) => control.matches('a[href]'))
+                    || controls.find((control) => control.matches('a[href]') && /^(?:签到中心|每日签到|个人设置|个人中心|控制台|dashboard|console|daily check[ -]?in)$/i.test(label(control)));
+                const url = link && sameOrigin(link.href);
+                if (url && url.href !== location.href) return { status: 'navigate', path: url.href };
+            }
+            await new Promise((resolve) => setTimeout(resolve, 400));
+        }
+        if (!button || button.disabled || button.getAttribute('aria-disabled') === 'true') {
+            return result(loginTriggeredCheckIn ? 'requiresRelogin' : 'unsupported');
+        }
+        if (location.origin !== expectedOrigin || requiresLogin()) return result('needsLogin');
+        if (cancelled) return result('uncertain');
+        const noticeSelector = '[role="status"], [role="alert"], .semi-toast-content, .ant-message-notice-content, [data-sonner-toast]';
+        const previousNotices = new Set([...document.querySelectorAll(noticeSelector)].map(label));
+        button.click();
+        for (let attempt = 0; attempt < 24; attempt++) {
+            await new Promise((resolve) => setTimeout(resolve, 350));
+            if (cancelled) return result('uncertain');
+            const controls = [...document.querySelectorAll('button, [role="button"]')].filter(visible);
+            if (controls.some((control) => completedText.test(label(control)))) return result('succeeded');
+            const notices = [...document.querySelectorAll(noticeSelector)].filter(visible);
+            if (notices.some((notice) => !previousNotices.has(label(notice)) && completedText.test(label(notice)))) return result('succeeded');
+            if (requiresLogin()) return result('needsLogin');
+            if (requiresVerification()) return result('needsVerification');
+        }
+        return result('uncertain');
+    };
+    const cancel = () => {
+        cancelled = true;
+        controllers.forEach((controller) => controller.abort());
+    };
+    window.__iApiCheckIn = { background, page, cancel };
+}

@@ -1,0 +1,56 @@
+# Product
+
+<!-- impeccable:product-schema 1 -->
+
+## Platform
+
+macOS native desktop app
+
+## Stack
+
+SwiftUI native macOS desktop app. Credentials use the existing owner-only local vault to avoid repeated system Keychain authorization prompts.
+
+## Users
+
+The primary user manages one or more API relay services and multiple API keys for each service.
+
+## Product Purpose
+
+Keep API relay addresses and their keys organized in one local desktop tool. Success means the user can find a service, identify a key, copy it when needed, and verify that a key can reach its configured endpoint.
+
+## Capabilities and Constraints
+
+- The default workbench summarizes provider, account, API key, and enabled-key counts, and links each provider to its detail view.
+- A relay service has one official website and one API request URL.
+- Each relay service contains multiple named accounts, and each account can contain multiple named API keys.
+- An account can store its display name, login username, and login password.
+- Keys can be enabled or disabled, copied, edited, and tested individually. Account details support name search, enabled-state filtering, selection, and sequential batch connection tests. The latest test outcome and timestamp persist with each key.
+- Each account can open the provider's official website in an isolated, persistent in-app browser session. When the user clicks the fill action, the app fills saved login credentials into visible login fields only on the registered website origin and never submits the form.
+- Each account can check in manually or enable daily check-in at a configurable local time while the app runs. Check-in can use a same-origin background API or click an explicit check-in button in the isolated browser session. Results and daily attempt records are persisted. Status distinguishes disabled features, unsupported interfaces, expired sessions, verification steps, and uncertain results. Captcha and expired sessions require user attention in the login window.
+- The workbench and provider account section offer manual batch check-in with account selection, sequential execution, progress, per-account results, and cancellation. Accounts that already completed today's check-in are skipped.
+- After login, the app discovers same-origin API requests loaded by the current management page and probes New API / One API and standard Sub2API read-only endpoints to sync API keys, account balance, and the site's model catalog. Sub2API API Key results are paginated with a 1,000-item safety cap, and a partial result is never written. The optional Sub2API model-plaza endpoint can be disabled by a deployment. When data is loaded only on a separate management page, the user opens that page in the in-app browser and retries. Optional same-origin endpoint and JSON field configuration supports other portal implementations.
+- Login usernames and service metadata are stored in local provider metadata. Passwords and API keys are stored in the owner-only local credentials file with directory mode 700 and file mode 600. The app can fill login credentials into the registered website after an explicit user action, but does not read credentials from the webpage.
+- Synced account balances and model names are stored in local provider metadata and summarized on the workbench.
+- The workbench's site-wide model catalog comes from an automatically detected or configured site catalog endpoint. Models discovered through an individual API key's `/models` response remain key-scoped and are shown separately in account details.
+- The first version manages credentials locally. It does not proxy requests or rotate keys for other applications.
+- Connection tests use the OpenAI-compatible `GET /models` endpoint.
+- Metadata and the local credential vault are stored in the user's Application Support directory. Credential file contents are not encrypted. User-triggered portable backups encrypt metadata and credentials with AES-GCM using a password-derived key.
+- A key's action menu can export that key and its provider/account context as JSON. The main toolbar can export all maintained metadata and associated credentials as nested JSON. Exported JSON contains plaintext credentials and is written using owner-only permissions from file creation. Missing credentials appear as null. The existing encrypted backup remains available in Settings.
+- Older service-level credentials and keys migrate into a default account. Legacy Keychain entries from previous builds are not read or removed.
+- HTTP endpoints are permitted for local or trusted networks. The interface should make the plaintext transport risk clear.
+- The app can register to launch at macOS login so its in-process check-in scheduler can run while the user session and Mac remain active. It does not run while the app is quit or the Mac is asleep.
+- Sparkle checks a signed GitHub Releases appcast, verifies the appcast and update archive with an embedded Ed25519 public key, and asks before installing updates. Releases preserve the bundle identifier and local Application Support data.
+- Portal sync reports observed New API / One API or Sub2API interface patterns and the data categories successfully read. This is interface evidence, not a guarantee that every deployment of a platform uses the same routes.
+- Cross-platform support, cloud sync, API proxying, and key rotation are out of scope. Other portal implementations can use discovered same-origin requests or optional endpoint and field mappings.
+
+## Evidence on Hand
+
+No specific relay provider, URL, API key, brand asset, or provider-specific API documentation was supplied. Do not fabricate provider data.
+
+## Product Principles
+
+- Keep credentials local and protect local files with owner-only permissions. Offer encrypted backups for user-controlled transfer.
+- Make the relationship between each relay address and its keys explicit.
+- Keep key values masked in the interface and read them for user-triggered copy, export, backup, or connection-test actions.
+- Make connectivity results actionable without recording request credentials.
+- Portal synchronization uses same-origin read-only GET endpoints. Manual or enabled daily check-in may issue a single check-in POST after reading the supported protocol's status, or click the site's check-in button. Session headers used for check-in stay in the account WebView memory.

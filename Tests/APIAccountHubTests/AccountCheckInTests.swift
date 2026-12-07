@@ -1,0 +1,139 @@
+import Foundation
+import WebKit
+import XCTest
+@testable import APIAccountHub
+
+final class AccountCheckInTests: XCTestCase {
+    func testOldAccountsDecodeWithAutomaticCheckInDisabled() throws {
+        let json = """
+        {"id":"\(UUID().uuidString)","name":"旧账号","keys":[],"createdAt":0}
+        """
+        let account = try JSONDecoder().decode(ProviderAccount.self, from: Data(json.utf8))
+        XCTAssertNil(account.checkInSettings)
+        XCTAssertNil(account.checkInRecord)
+        XCTAssertNil(account.agentRouterGitHubSettings)
+    }
+
+    func testScheduleUsesCalendarDayAndCatchesMissedTime() throws {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = try XCTUnwrap(TimeZone(identifier: "Asia/Shanghai"))
+        let now = try XCTUnwrap(ISO8601DateFormatter().date(from: "2026-12-06T02:00:00Z"))
+        var settings = AccountCheckInSettings()
+        settings.isEnabled = true
+        XCTAssertTrue(settings.isDue(record: nil, now: now, calendar: calendar))
+        XCTAssertFalse(settings.isDue(record: nil, now: now.addingTimeInterval(-7200), calendar: calendar))
+        let failed = AccountCheckInRecord(attemptedAt: now, status: .uncertain)
+        XCTAssertFalse(settings.isDue(record: failed, now: now.addingTimeInterval(3600), calendar: calendar))
+        XCTAssertTrue(settings.isDue(record: failed, now: now.addingTimeInterval(86400), calendar: calendar))
+        settings.isEnabled = false
+        XCTAssertFalse(settings.isDue(record: nil, now: now, calendar: calendar))
+    }
+
+    func testSettingsRejectCrossOriginPagesAndSecretQueries() {
+        var settings = AccountCheckInSettings()
+        for path in ["https://other.example/checkin", "//other.example/checkin", "/checkin?token=example"] {
+            settings.pagePath = path
+            XCTAssertThrowsError(try settings.validated())
+        }
+        settings.pagePath = "/console/personal"
+        XCTAssertNoThrow(try settings.validated())
+        settings.hour = 24
+        XCTAssertThrowsError(try settings.validated())
+    }
+
+    func testCheckInStatusSeparatesDisabledSitesFromUnrecognizedProtocols() {
+        XCTAssertEqual(AccountCheckInStatus.requiresRelogin.title, "需要重新登录领取额度")
+        XCTAssertTrue(AccountCheckInStatus.requiresRelogin.guidance.contains("选择 GitHub 登录"))
+        XCTAssertEqual(AccountCheckInStatus.notEnabled.title, "站点未开放签到")
+        XCTAssertEqual(AccountCheckInStatus.notEnabled.guidance, "该站点已识别签到接口，但当前没有开放签到活动。")
+        XCTAssertEqual(AccountCheckInStatus.unsupported.title, "未识别签到方式")
+        XCTAssertTrue(AccountCheckInStatus.unsupported.guidance.contains("按钮"))
+    }
+
+    @MainActor
+    func testSuccessfulCheckInPersistsBalanceAndSkipsDuplicate() async throws {
+        let service = TestCheckInService(status: .succeeded)
+        service.balance = SyncedBalance(value: "18.5", unit: "USD")
+        let metadata = CheckInMetadataStore()
+        let store = AccountStore(metadataStore: metadata, secretVault: CheckInSecretVault(), checkInService: service)
+        let providerID = try store.addProvider(name: "站点", baseURL: "https://api.example/v1", websiteURL: "https://portal.example")
+        let accountID = try store.addAccount(providerID: providerID, name: "账号", loginUsername: nil, loginPassword: nil)
+        let result = try await store.checkIn(providerID: providerID, accountID: accountID)
+        let account = try XCTUnwrap(store.providers.first?.accounts.first)
+        XCTAssertEqual(result.status, .succeeded)
+        XCTAssertEqual(account.balance, "18.5")
+        XCTAssertTrue(account.checkInRecord?.completedToday() == true)
+        let duplicate = try await store.checkIn(providerID: providerID, accountID: accountID)
+        XCTAssertEqual(duplicate.status, .alreadyCompleted)
+        XCTAssertEqual(service.calls, 1)
+        XCTAssertEqual(metadata.providers.first?.accounts.first?.checkInRecord, account.checkInRecord)
+    }
+
+    @MainActor
+    func testFailedPersistencePreventsNetworkAction() async throws {
+        let metadata = CheckInMetadataStore()
+        let service = TestCheckInService(status: .succeeded)
+        let store = AccountStore(metadataStore: metadata, secretVault: CheckInSecretVault(), checkInService: service)
+        let providerID = try store.addProvider(name: "站点", baseURL: "https://api.example/v1", websiteURL: "https://portal.example")
+        let accountID = try store.addAccount(providerID: providerID, name: "账号", loginUsername: nil, loginPassword: nil)
+        metadata.failSaves = true
+        do {
+            try await store.checkIn(providerID: providerID, accountID: accountID)
+            XCTFail("Expected the persistence error")
+        } catch {}
+        XCTAssertEqual(service.calls, 0)
+        XCTAssertNil(store.providers.first?.accounts.first?.checkInRecord)
+    }
+
+    @MainActor
+    func testDailySchedulerRunsEnabledAccountsOnceIncludingFailures() async throws {
+        let service = TestCheckInService(status: .needsLogin)
+        let store = AccountStore(metadataStore: CheckInMetadataStore(), secretVault: CheckInSecretVault(), checkInService: service)
+        let providerID = try store.addProvider(name: "站点", baseURL: "https://api.example/v1", websiteURL: "https://portal.example")
+        let accountID = try store.addAccount(providerID: providerID, name: "自动签到", loginUsername: nil, loginPassword: nil)
+        try store.addAccount(providerID: providerID, name: "关闭签到", loginUsername: nil, loginPassword: nil)
+        var settings = AccountCheckInSettings()
+        settings.isEnabled = true
+        settings.hour = 0
+        try store.updateCheckInSettings(providerID: providerID, accountID: accountID, settings: settings)
+        await store.runDueCheckIns()
+        await store.runDueCheckIns()
+        XCTAssertEqual(service.calls, 1)
+        XCTAssertEqual(store.providers.first?.accounts.first?.checkInRecord?.status, .needsLogin)
+        XCTAssertNil(store.providers.first?.accounts.last?.checkInRecord)
+    }
+}
+
+@MainActor
+private final class TestCheckInService: PortalCheckInPerforming {
+    var calls = 0
+    let status: AccountCheckInStatus
+    var balance: SyncedBalance?
+    init(status: AccountCheckInStatus) { self.status = status }
+    func perform(
+        websiteURL: String,
+        accountID: UUID,
+        settings: AccountCheckInSettings,
+        githubCredentials: AgentRouterGitHubCredentials?,
+        using webView: WKWebView?
+    ) async throws -> AccountCheckInResult {
+        calls += 1
+        return AccountCheckInResult(status: status, balance: balance)
+    }
+}
+
+private final class CheckInMetadataStore: ProviderMetadataStore {
+    var providers: [RelayProvider] = []
+    var failSaves = false
+    func load() throws -> [RelayProvider] { providers }
+    func save(_ providers: [RelayProvider]) throws {
+        if failSaves { throw AccountCheckInError.sessionUnavailable }
+        self.providers = providers
+    }
+}
+
+private struct CheckInSecretVault: SecretVault {
+    func read(account: String) throws -> String? { nil }
+    func save(_ secret: String, account: String) throws {}
+    func remove(account: String) throws {}
+}
