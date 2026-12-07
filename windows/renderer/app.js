@@ -64,7 +64,8 @@ function render() {
     || `<p class="sidebar-empty">${query ? '没有匹配的中转站' : '添加中转站，开始整理账号与密钥。'}</p>`;
   $('#dashboardNav').classList.toggle('active', route === 'dashboard');
   $('#settingsNav').classList.toggle('active', route === 'settings');
-  $('#main').innerHTML = route === 'dashboard' ? dashboard() : route === 'settings' ? settings() : providerDetail();
+  const content = route === 'dashboard' ? dashboard() : route === 'settings' ? settings() : providerDetail();
+  $('#main').innerHTML = updateBanner() + content;
   $('#main').scrollTop = scroll;
   if (focus) {
     const target = [...document.querySelectorAll('[data-focus]')].find((v) => v.dataset.focus === focus);
@@ -127,11 +128,38 @@ function keyRow(p, a, k) {
 }
 
 function settings() {
+  const update = state.update || { phase: 'portable', currentVersion: state.version };
+  const updateStatus = {
+    idle: '已开启自动检查，将在启动后检查并每 12 小时重试。',
+    checking: '正在检查 GitHub 上的 Windows 版本…',
+    current: '已是最新版本。',
+    available: `发现新版本 ${e(update.availableVersion)}。下载后可确认安装。`,
+    downloading: `正在下载 ${e(update.availableVersion)} · ${update.progress ?? 0}%`,
+    downloaded: `版本 ${e(update.availableVersion)} 已下载，准备好后可以重启安装。`,
+    installing: '正在启动更新安装程序…',
+    error: e(update.error || '检查更新失败，请重试。'),
+    portable: '当前目录运行的便携版不支持自动安装更新，请下载新版安装包。'
+  }[update.phase] || '自动更新已就绪。';
+  const updateActions = update.installed
+    ? `<div class="actions">${button('checkForUpdates', update.phase === 'checking' ? '正在检查…' : '检查更新', '', '', ['checking', 'downloading', 'installing'].includes(update.phase))}
+      ${update.phase === 'available' ? button('downloadUpdate', `下载 ${e(update.availableVersion)}`, '', 'primary') : ''}
+      ${update.phase === 'downloaded' ? button('installUpdate', `重启并安装 ${e(update.availableVersion)}`, '', 'primary') : ''}</div>`
+    : button('openWindowsRelease', '下载 Windows 最新版', '', 'primary');
   return header('数据与设置', '备份、迁移和本机运行设置。')
+    + `<section class="settings-section"><h2>软件更新</h2><p>当前版本 ${e(update.currentVersion || state.version || '0.1.1')} · ${updateStatus}</p>${updateActions}<p class="helper">安装版会在启动后及每 12 小时自动检查；发现更新后可选择下载，下载完成后确认重启安装。需要网络连接 GitHub。</p></section>`
     + `<section class="settings-section"><h2>加密备份与恢复</h2><p>备份包含全部站点、账号、API Key 和登录凭据，使用独立密码加密。Windows 与 macOS 版本可以互相恢复加密备份。网页登录会话需要重新登录。</p><div class="actions">${button('backup', icon('shield') + '创建加密备份')}${button('restore', '恢复加密备份', '', '', busy())}</div></section>
     <section class="settings-section"><h2>导出资料</h2><p>导出全部信息为 JSON，包含登录密码、GitHub 密码、TOTP 密钥和 API Key 的明文值。用于迁移或自行处理，请将文件保存在可信位置。</p>${button('exportAll', '导出全部信息')}</section>
     <section class="settings-section"><h2>启动与自动签到</h2><p>开启账号的每日签到后，应用会在运行期间检查到期任务。电脑休眠或应用退出时暂停，重新启动或唤醒后补执行当天任务。</p><label class="check-label"><input type="checkbox" id="launchAtLogin"${state.launchAtLogin ? ' checked' : ''}${state.platform !== 'win32' ? ' disabled' : ''}><span>登录 Windows 时启动<span class="helper">便携版请将应用文件夹保存在固定位置。</span></span></label></section>
-    <section class="settings-section"><h2>本地数据</h2><p>Windows 使用当前用户的系统凭据保护机制加密本地资料。请使用加密备份在其他电脑或用户之间迁移。</p><code>${e(state.dataDirectory || '')}</code><p class="helper">API 账号聚合 ${e(state.version || '0.1.0')} · Windows 64 位</p></section>`;
+    <section class="settings-section"><h2>本地数据</h2><p>Windows 使用当前用户的系统凭据保护机制加密本地资料。请使用加密备份在其他电脑或用户之间迁移。</p><code>${e(state.dataDirectory || '')}</code><p class="helper">API 账号聚合 ${e(state.version || '0.1.1')} · Windows 64 位</p></section>`;
+}
+
+function updateBanner() {
+  const update = state.update;
+  if (!update) return '';
+  if (update.phase === 'available') return `<aside class="update-banner" role="status"><div><strong>发现 Windows 版 ${e(update.availableVersion)} 更新</strong><span>下载完成后会再确认安装。</span></div>${button('downloadUpdate', '下载更新', '', 'primary')}<button type="button" class="quiet small" data-action="settings">稍后</button></aside>`;
+  if (update.phase === 'downloading') return `<aside class="update-banner" role="status"><div><strong>正在下载版本 ${e(update.availableVersion)}</strong><span>${update.progress ?? 0}%</span></div><progress max="100" value="${update.progress ?? 0}"></progress></aside>`;
+  if (update.phase === 'downloaded') return `<aside class="update-banner" role="status"><div><strong>版本 ${e(update.availableVersion)} 已下载</strong><span>选择安装后，应用会退出并运行 Windows 安装程序。</span></div>${button('installUpdate', '重启并安装', '', 'primary')}<button type="button" class="quiet small" data-action="settings">稍后</button></aside>`;
+  return '';
 }
 
 function field(name, label, value = '', options = {}) {

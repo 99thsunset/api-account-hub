@@ -71,6 +71,11 @@ p { line-height: 1.7; }
 .local-indicator span { width: 6px; height: 6px; border-radius: 50%; background: #39845a; }
 main { overflow: auto; padding: 38px 40px 60px; min-width: 0; }
 .page-header { display: flex; justify-content: space-between; align-items: flex-start; gap: 24px; margin-bottom: 29px; }
+.update-banner { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; margin: 0 0 23px; padding: 13px 15px; border: 1px solid #a9c4eb; border-radius: 8px; background: #edf4ff; }
+.update-banner>div { display: flex; align-items: baseline; flex-wrap: wrap; gap: 8px 14px; flex: 1; min-width: 200px; }
+.update-banner strong { color: #244b8e; font-size: 13px; }
+.update-banner span { color: #405b7d; font-size: 12px; }
+.update-banner progress { width: min(230px, 100%); height: 9px; accent-color: var(--accent); }
 .page-header p { color: var(--muted); margin-top: 8px; font-size: 13px; overflow-wrap: anywhere; }
 .actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
 .page-header .actions { justify-content: flex-end; }
@@ -180,5 +185,10 @@ dialog::backdrop { background: #14294359; }
   .provider-counts { display: none; }
   .account>summary, .account-body { padding-left: 17px; padding-right: 17px; }
   .account-title { flex-wrap: wrap; gap: 7px; }
+}
+@media (max-width: 600px) {
+  body { grid-template-columns: 170px minmax(0, 1fr); }
+  main { padding: 22px 17px 38px; }
+  .update-banner { align-items: flex-start; }
 }
 @media (prefers-reduced-motion: reduce) { *, *::before { transition: none !important; scroll-behavior: auto !important; } }

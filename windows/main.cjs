@@ -1,6 +1,7 @@
 'use strict';
 
-const { app, BrowserWindow, ipcMain, dialog, clipboard, safeStorage, Menu, powerMonitor } = require('electron');
+const { app, BrowserWindow, ipcMain, dialog, clipboard, safeStorage, Menu, powerMonitor, net, shell } = require('electron');
+const { autoUpdater } = require('electron-updater');
 const fs = require('node:fs');
 const path = require('node:path');
 const { pathToFileURL } = require('node:url');
@@ -9,6 +10,7 @@ const d = require('./lib/domain.cjs');
 const backup = require('./lib/backup.cjs');
 const { probe } = require('./lib/probe.cjs');
 const { PortalBrowsers } = require('./lib/browser.cjs');
+const { RELEASE_PAGE, WindowsUpdater, isNsisInstalled } = require('./lib/windows-updater.cjs');
 
 app.setName('APIAccountHubWindows');
 const testMode = process.env.API_ACCOUNT_HUB_SMOKE_TEST === '1' && !app.isPackaged;
@@ -19,6 +21,9 @@ let mainWindow;
 let store;
 let browsers;
 let scheduler;
+let updateScheduler;
+let updateStartupCheck;
+let windowsUpdater;
 let scheduling = false;
 let quitting = false;
 let maintenance = false;
@@ -27,6 +32,7 @@ const operations = new Map();
 function state() {
   return { ...store.state(), busy: Object.fromEntries(operations), version: app.getVersion(),
     launchAtLogin: process.platform === 'win32' && app.getLoginItemSettings().openAtLogin,
+    update: windowsUpdater?.snapshot() ?? null,
     platform: process.platform, dataDirectory: app.getPath('userData') };
 }
 function changed() { if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('hub:state', state()); }
@@ -181,6 +187,24 @@ async function action(name, input = {}) {
   if (typeof name !== 'string' || !input || typeof input !== 'object' || Array.isArray(input)) throw new Error('操作参数无效。');
   if (name === 'getState') return state();
   if (maintenance) throw new Error('正在恢复资料，请稍后重试。');
+  if (name === 'checkForUpdates') {
+    const update = await windowsUpdater.check({ manual: true });
+    const messages = {
+      current: '已是最新版本。',
+      available: `发现 Windows 版 ${update.availableVersion}，可在页面顶部下载。`,
+      downloading: '正在下载 Windows 更新。',
+      downloaded: '更新已下载，可在页面顶部确认安装。',
+      portable: '便携版需手动更新，请前往 GitHub Release 下载新版安装包。',
+      error: update.error || '检查更新失败，请稍后重试。'
+    };
+    return { ...update, message: messages[update.phase] || '正在检查更新。' };
+  }
+  if (name === 'downloadUpdate') return windowsUpdater.download();
+  if (name === 'installUpdate') return windowsUpdater.install();
+  if (name === 'openWindowsRelease') {
+    await shell.openExternal(RELEASE_PAGE);
+    return { message: '已打开 Windows 版 GitHub Releases。' };
+  }
   if (name === 'openPortal') { await browsers.open(input.providerID, input.accountID); return { message: '已打开此账号的独立网页登录窗口。' }; }
   if (name === 'probe') return runProbe(input);
   if (name === 'sync') return runSync(input);
@@ -282,6 +306,13 @@ else {
       if (!mockVault && !await safeStorage.isAsyncEncryptionAvailable()) throw new Error('Windows 系统凭据加密暂不可用，无法安全保存资料。');
       const vault = mockVault ? { encrypt: (value) => Buffer.from(value), decrypt: (value) => value.toString() }
         : { encrypt: (value) => safeStorage.encryptString(value), decrypt: (value) => safeStorage.decryptString(value) };
+      windowsUpdater = new WindowsUpdater({
+        currentVersion: app.getVersion(),
+        installed: app.isPackaged && process.platform === 'win32' && isNsisInstalled(process.execPath),
+        autoUpdater,
+        fetcher: (url, options) => net.fetch(url, options),
+        onChange: () => changed()
+      });
       store = new Store(app.getPath('userData'), vault);
       browsers = new PortalBrowsers(store, { busy: (id) => operations.has(id), notify,
         trace: testMode ? (message) => console.log('SMOKE_BROWSER', message) : undefined,
@@ -298,10 +329,28 @@ else {
         scheduler = setInterval(() => automaticCheckIns().catch(() => notify('自动签到检查失败，请重启应用后重试。', true)), 60000);
         scheduler.unref();
         powerMonitor.on('resume', () => automaticCheckIns().catch(() => notify('唤醒后签到检查失败，请手动重试。', true)));
+        if (windowsUpdater.snapshot().installed) {
+          updateStartupCheck = setTimeout(() => windowsUpdater.check({ manual: false }), 12000);
+          updateStartupCheck.unref();
+          updateScheduler = setInterval(() => windowsUpdater.check({ manual: false }), 12 * 60 * 60 * 1000);
+          updateScheduler.unref();
+          powerMonitor.on('resume', () => {
+            const checkedAt = windowsUpdater.snapshot().checkedAt;
+            if (!checkedAt || Date.now() - Date.parse(checkedAt) >= 6 * 60 * 60 * 1000) {
+              windowsUpdater.check({ manual: false });
+            }
+          });
+        }
         setTimeout(() => automaticCheckIns().catch(() => notify('启动后签到检查失败，请手动重试。', true)), 5000).unref();
       }
     } catch (error) { dialog.showErrorBox('无法启动 API 账号聚合', error.message); app.quit(); }
   });
-  app.on('before-quit', () => { quitting = true; clearInterval(scheduler); browsers?.closeAll(); });
+  app.on('before-quit', () => {
+    quitting = true;
+    clearInterval(scheduler);
+    clearInterval(updateScheduler);
+    clearTimeout(updateStartupCheck);
+    browsers?.closeAll();
+  });
   app.on('window-all-closed', () => app.quit());
 }

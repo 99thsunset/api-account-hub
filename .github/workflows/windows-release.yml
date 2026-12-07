@@ -1,0 +1,89 @@
+name: Publish Windows x64 release
+
+on:
+  push:
+    tags:
+      - "windows-v*"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: windows-release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: windows-latest
+    defaults:
+      run:
+        working-directory: windows
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: windows/package-lock.json
+      - name: Verify tag and package version
+        shell: pwsh
+        run: |
+          $version = node -p "require('./package.json').version"
+          if ($env:GITHUB_REF_NAME -ne "windows-v$version") {
+            throw "Release tag $env:GITHUB_REF_NAME does not match package version $version"
+          }
+      - run: npm ci
+      - run: npm run check
+      - run: npm test
+      - name: Check shared portal scripts
+        run: node --test ../Tests/PortalCheckInJavaScriptTests/*.test.cjs
+      - name: Install desktop test runtime
+        run: node node_modules/electron/install.js
+      - run: node scripts/prepare.cjs
+      - run: npm run smoke
+      - run: npm run build:win
+      - run: npm run build:installer
+      - run: node scripts/verify-package.cjs
+      - name: Publish or resume the Windows GitHub Release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $version = node -p "require('./package.json').version"
+          $tag = $env:GITHUB_REF_NAME
+          $assets = @(
+            "dist/APIAccountHub-$version-windows-x64-setup.exe",
+            "dist/APIAccountHub-$version-windows-x64-setup.exe.blockmap",
+            "dist/APIAccountHub-$version-windows-x64.zip",
+            "dist/latest.yml",
+            "dist/SHA256SUMS.txt"
+          )
+          $existingJson = gh release view $tag --repo $env:GITHUB_REPOSITORY --json isDraft,assets 2>$null
+          $viewExit = $LASTEXITCODE
+          if ($viewExit -eq 0) {
+            $existing = $existingJson | ConvertFrom-Json
+            $existingNames = @($existing.assets | ForEach-Object { $_.name })
+            $missing = @($assets | ForEach-Object { [IO.Path]::GetFileName($_) } | Where-Object { $_ -notin $existingNames })
+            if (-not $existing.isDraft) {
+              if ($missing.Count -gt 0) {
+                throw "Published release $tag is missing assets: $($missing -join ', '); refusing to alter it"
+              }
+              Write-Host "Release $tag already exists with all required assets; leaving it unchanged."
+              exit 0
+            }
+            gh release upload $tag @assets --repo $env:GITHUB_REPOSITORY --clobber
+            if ($LASTEXITCODE -ne 0) { throw "Could not resume draft release $tag" }
+            gh release edit $tag --repo $env:GITHUB_REPOSITORY --draft=false --latest=false --title "API 账号聚合 Windows x64 $version" --notes-file release-notes.md
+          } else {
+            gh release create $tag @assets --repo $env:GITHUB_REPOSITORY --verify-tag --title "API 账号聚合 Windows x64 $version" --notes-file release-notes.md --latest=false
+          }
+      - name: Verify release assets and macOS Latest
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view $env:GITHUB_REF_NAME --repo $env:GITHUB_REPOSITORY --json assets --jq '.assets[].name' | Sort-Object
+          $latest = gh release list --repo $env:GITHUB_REPOSITORY --limit 20 | Where-Object { $_ -match '\bLatest\b' }
+          if ($latest -match '\bwindows-v' -or $latest -notmatch '\bv\d+\.\d+\.\d+\b') {
+            throw "Expected a macOS vMAJOR.MINOR.PATCH release to remain Latest, received: $latest"
+          }

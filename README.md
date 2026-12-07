@@ -2,9 +2,9 @@
 
 一个本地 macOS 桌面工具，用来整理 API 中转站、多个登录账号及其 API Key。
 
-Windows 10 / 11 64 位版本位于 [`windows/`](windows/README.md)，使用独立的 Electron 应用，支持多站点、多账号、多 Key、网页登录同步、签到和加密备份迁移。构建便携版使用 `cd windows && npm ci && npm run build:win`，产物为 `windows/dist/APIAccountHub-0.1.0-windows-x64.zip`；解压全部文件后运行 `APIAccountHub.exe`。两个平台可通过 `.iapibackup` 加密备份交换资料，网页登录会话需要重新登录。
+Windows 10 / 11 64 位版本位于 [`windows/`](windows/README.md)，使用独立的 Electron 应用，支持多站点、多账号、多 Key、网页登录同步、签到和加密备份迁移。构建便携版使用 `cd windows && npm ci && npm run build:win`，产物为 `windows/dist/APIAccountHub-0.1.1-windows-x64.zip`；解压全部文件后运行 `APIAccountHub.exe`。两个平台可通过 `.iapibackup` 加密备份交换资料，网页登录会话需要重新登录。
 
-Windows 下载：[安装包](https://github.com/99thsunset/api-account-hub/releases/download/windows-v0.1.0/APIAccountHub-0.1.0-windows-x64-setup.exe) · [便携 ZIP](https://github.com/99thsunset/api-account-hub/releases/download/windows-v0.1.0/APIAccountHub-0.1.0-windows-x64.zip) · [版本说明](https://github.com/99thsunset/api-account-hub/releases/tag/windows-v0.1.0)。Windows 使用独立版本标签，macOS 在线更新继续使用带签名 appcast 的 macOS Release。
+Windows 下载：[安装包](https://github.com/99thsunset/api-account-hub/releases/download/windows-v0.1.1/APIAccountHub-0.1.1-windows-x64-setup.exe) · [便携 ZIP](https://github.com/99thsunset/api-account-hub/releases/download/windows-v0.1.1/APIAccountHub-0.1.1-windows-x64.zip) · [版本说明](https://github.com/99thsunset/api-account-hub/releases/tag/windows-v0.1.1)。Windows 安装版从 v0.1.1 起会检查 GitHub 上的新版本；v0.1.0 安装版需手动安装 v0.1.1 一次。便携 ZIP 仍需手动更新。Windows 使用独立版本标签，macOS 在线更新继续使用带签名 appcast 的 macOS Release。
 
 ## 运行
 

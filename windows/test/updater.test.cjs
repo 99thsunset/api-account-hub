@@ -1,0 +1,195 @@
+'use strict';
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const { EventEmitter } = require('node:events');
+const path = require('node:path');
+const {
+  RELEASES_API,
+  WindowsUpdater,
+  compareVersions,
+  fetchReleases,
+  isNsisInstalled,
+  releaseVersion,
+  selectWindowsRelease,
+  updateFeedURL,
+  versionParts
+} = require('../lib/windows-updater.cjs');
+
+function makeRelease(version, overrides = {}) {
+  return {
+    tag_name: `windows-v${version}`,
+    draft: false,
+    prerelease: false,
+    assets: [
+      { name: 'latest.yml', size: 300, browser_download_url: `https://github.com/99thsunset/api-account-hub/releases/download/windows-v${version}/latest.yml` },
+      { name: `APIAccountHub-${version}-windows-x64-setup.exe`, size: 5000, browser_download_url: `https://github.com/99thsunset/api-account-hub/releases/download/windows-v${version}/setup.exe` }
+    ],
+    ...overrides
+  };
+}
+
+function updaterDouble() {
+  const events = new EventEmitter();
+  const calls = { feeds: [], checks: 0, downloads: 0, installs: [] };
+  Object.assign(events, {
+    setFeedURL: (feed) => calls.feeds.push(feed),
+    checkForUpdates: async () => { calls.checks++; return { isUpdateAvailable: true, updateInfo: { version: '0.2.0' } }; },
+    downloadUpdate: async () => { calls.downloads++; },
+    quitAndInstall: (...args) => calls.installs.push(args)
+  });
+  return { autoUpdater: events, calls };
+}
+
+function response(status, body) {
+  return { ok: status >= 200 && status < 300, status, text: async () => body };
+}
+
+test('Windows Release 筛选只选有效的新稳定版本，并排除 macOS、草稿和缺少更新元数据的发布', () => {
+  const releases = [
+    { ...makeRelease('9.0.0'), tag_name: 'v9.0.0' },
+    makeRelease('8.0.0', { draft: true }),
+    makeRelease('7.0.0', { prerelease: true }),
+    makeRelease('6.5.0', { draft: undefined, prerelease: undefined }),
+    makeRelease('6.0.0', { assets: [] }),
+    makeRelease('0.1.0'),
+    makeRelease('0.2.1'),
+    makeRelease('0.2.0')
+  ];
+
+  assert.equal(selectWindowsRelease(releases, '0.1.0').tag_name, 'windows-v0.2.1');
+  assert.equal(selectWindowsRelease(releases, '0.2.1'), null);
+  assert.equal(selectWindowsRelease({}, '0.1.0'), null);
+  assert.equal(releaseVersion(makeRelease('1.2.3')), '1.2.3');
+  assert.equal(releaseVersion({ tag_name: 'windows-v01.2.3' }), null);
+});
+
+test('版本比较按数字处理并拒绝非规范 semver', () => {
+  assert.deepEqual(versionParts('10.2.0'), [10, 2, 0]);
+  assert.equal(versionParts('1.02.0'), null);
+  assert.equal(compareVersions('0.10.0', '0.2.0'), 1);
+  assert.equal(compareVersions('1.2.3', '1.2.3'), 0);
+  assert.equal(compareVersions('1.2.2', '1.2.3'), -1);
+  assert.throws(() => compareVersions('1.2', '1.2.0'), /版本号格式无效/);
+});
+
+test('更新源只能指向固定仓库的规范 Windows Release 标签', () => {
+  assert.equal(updateFeedURL('windows-v0.2.0'), 'https://github.com/99thsunset/api-account-hub/releases/download/windows-v0.2.0/');
+  for (const value of ['v0.2.0', 'windows-v01.2.0', 'windows-v999999999999999999999.2.0', 'windows-v1.2.3/../../other', 'https://evil.test/windows-v1.2.3']) {
+    assert.throws(() => updateFeedURL(value), /标签无效/);
+  }
+});
+
+test('GitHub Release API 使用固定端点、限制重定向和响应体大小', async () => {
+  let request;
+  const releases = [makeRelease('0.2.0')];
+  const result = await fetchReleases(async (url, options) => {
+    request = { url, options };
+    return response(200, JSON.stringify(releases));
+  });
+
+  assert.deepEqual(result, releases);
+  assert.equal(request.url, RELEASES_API);
+  assert.equal(request.options.redirect, 'error');
+  assert.equal(request.options.headers.Accept, 'application/vnd.github+json');
+  assert.equal(request.options.headers['X-GitHub-Api-Version'], '2022-11-28');
+  await assert.rejects(fetchReleases(async () => response(503, '')), /HTTP 503/);
+  await assert.rejects(fetchReleases(async () => response(200, '{')), /列表格式无效/);
+  await assert.rejects(fetchReleases(async () => response(200, 'x'.repeat(2_000_001))), /超过允许大小/);
+});
+
+test('只把 NSIS 安装目录识别为可自动更新环境', () => {
+  const executable = path.join(path.resolve('test-fixtures'), 'APIAccountHub.exe');
+  const checked = [];
+  assert.equal(isNsisInstalled(executable, (file) => { checked.push(file); return true; }), true);
+  assert.equal(checked[0], path.join(path.dirname(executable), 'Uninstall APIAccountHub.exe'));
+  assert.equal(isNsisInstalled('relative/APIAccountHub.exe', () => true), false);
+});
+
+test('便携版检查不访问 GitHub，也不调用 electron-updater', async () => {
+  const { autoUpdater, calls } = updaterDouble();
+  const updater = new WindowsUpdater({ currentVersion: '0.1.0', installed: false, autoUpdater,
+    fetcher: async () => { throw new Error('must not fetch'); } });
+
+  assert.equal((await updater.check()).phase, 'portable');
+  assert.equal(updater.snapshot().installed, false);
+  assert.equal(calls.checks, 0);
+  assert.deepEqual(calls.feeds, []);
+  assert.equal(autoUpdater.autoDownload, false);
+  assert.equal(autoUpdater.autoInstallOnAppQuit, false);
+});
+
+test('安装版检查只设定经过验证的 Windows feed，并可在网络错误后重试', async () => {
+  const { autoUpdater, calls } = updaterDouble();
+  let attempt = 0;
+  const updater = new WindowsUpdater({ currentVersion: '0.1.0', installed: true, autoUpdater,
+    fetcher: async () => {
+      attempt++;
+      if (attempt === 1) throw new Error('network unavailable');
+      return response(200, JSON.stringify([makeRelease('0.2.0'), { ...makeRelease('9.0.0'), tag_name: 'v9.0.0' }]));
+    } });
+
+  const failed = await updater.check({ manual: true });
+  assert.equal(failed.phase, 'error');
+  assert.match(failed.error, /network unavailable/);
+  const retried = await updater.check({ manual: true });
+  assert.equal(retried.phase, 'available');
+  assert.equal(retried.availableVersion, '0.2.0');
+  assert.equal(retried.installed, true);
+  assert.equal(calls.feeds.length, 1);
+  assert.deepEqual(calls.feeds[0], {
+    provider: 'generic',
+    url: updateFeedURL('windows-v0.2.0'),
+    channel: 'latest',
+    useMultipleRangeRequest: false
+  });
+  assert.equal(calls.checks, 1);
+});
+
+test('更新下载展示进度，下载完成后只在用户确认时重启安装', async () => {
+  const { autoUpdater, calls } = updaterDouble();
+  const updater = new WindowsUpdater({ currentVersion: '0.1.0', installed: true, autoUpdater,
+    fetcher: async () => response(200, JSON.stringify([makeRelease('0.2.0')])) });
+  await updater.check();
+
+  let finishDownload;
+  autoUpdater.downloadUpdate = () => {
+    calls.downloads++;
+    return new Promise((resolve) => { finishDownload = resolve; });
+  };
+  const download = updater.download();
+  assert.equal(updater.snapshot().phase, 'downloading');
+  await Promise.resolve();
+  autoUpdater.emit('download-progress', { percent: 43.7 });
+  assert.equal(updater.snapshot().progress, 44);
+  finishDownload();
+  const downloaded = await download;
+  assert.equal(downloaded.phase, 'downloaded');
+  assert.equal(downloaded.progress, 100);
+  assert.equal(calls.downloads, 1);
+  assert.deepEqual(updater.install().message, '应用将退出并启动更新安装程序。');
+  assert.equal(updater.snapshot().phase, 'installing');
+  assert.deepEqual(calls.installs, [[false, false]]);
+});
+
+test('下载失败保留可见错误，检查更新时可重新发现并下载', async () => {
+  const { autoUpdater } = updaterDouble();
+  const updater = new WindowsUpdater({ currentVersion: '0.1.0', installed: true, autoUpdater,
+    fetcher: async () => response(200, JSON.stringify([makeRelease('0.2.0')])) });
+  await updater.check();
+  autoUpdater.downloadUpdate = () => { throw new Error('download failed'); };
+
+  await assert.rejects(updater.download(), /download failed/);
+  assert.equal(updater.snapshot().phase, 'error');
+  assert.equal(updater.snapshot().error, 'download failed');
+  assert.equal((await updater.check()).phase, 'available');
+});
+
+test('错误消息隐藏链接与凭据类内容', async () => {
+  const { autoUpdater } = updaterDouble();
+  const updater = new WindowsUpdater({ currentVersion: '0.1.0', installed: true, autoUpdater,
+    fetcher: async () => { throw new Error('request https://example.test/?token=synthetic-secret failed'); } });
+  const result = await updater.check();
+  assert.equal(result.phase, 'error');
+  assert.equal(result.error, '更新服务暂时不可用，请检查网络后重试。');
+});

@@ -47,5 +47,7 @@ jobs:
           path: |
             windows/dist/*.zip
             windows/dist/*-setup.exe
+            windows/dist/*.exe.blockmap
+            windows/dist/latest.yml
             windows/dist/SHA256SUMS.txt
           if-no-files-found: error

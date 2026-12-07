@@ -4,9 +4,11 @@
 
 ## 使用
 
-解压 `APIAccountHub-0.1.0-windows-x64.zip` 到固定目录，然后运行 `APIAccountHub.exe`。请保留同一目录内的全部运行时文件，不能单独复制 EXE。首次版本未进行 Windows 代码签名，也未接入自动更新。
+解压 `APIAccountHub-0.1.1-windows-x64.zip` 到固定目录，然后运行 `APIAccountHub.exe`。请保留同一目录内的全部运行时文件，不能单独复制 EXE。便携 ZIP 不支持应用内自动安装更新，发布新版本时需要重新下载并解压。
 
-也可从 [Windows v0.1.0 Release](https://github.com/99thsunset/api-account-hub/releases/tag/windows-v0.1.0) 下载 `APIAccountHub-0.1.0-windows-x64-setup.exe`，安装到当前 Windows 用户目录。Release 同时提供便携版 ZIP 与 SHA-256 校验文件。
+也可从 [Windows v0.1.1 Release](https://github.com/99thsunset/api-account-hub/releases/tag/windows-v0.1.1) 下载 `APIAccountHub-0.1.1-windows-x64-setup.exe`，安装到当前 Windows 用户目录。v0.1.0 安装版没有更新器，需手动安装 v0.1.1 一次；之后安装版会在启动后及每 12 小时检查更新，电脑唤醒时也会补查。发现新版本后先由用户确认下载，下载完成后再确认重启安装。检查和下载需要连接 GitHub。
+
+Windows 安装包目前未进行 Authenticode 代码签名。自动更新通过 HTTPS 获取固定 GitHub 仓库的 Release 元数据，并校验安装包 SHA-512；首次下载或运行安装程序时，Windows 仍可能显示来源提示。
 
 1. 添加中转站，填写官网和 API 请求地址，例如 `https://api.example.com/v1`。
 2. 添加账号，再添加 API Key；也可打开该账号的“网页登录”，登录后点击主窗口或浏览器菜单的“同步数据”。
@@ -60,13 +62,13 @@ npm run build:win
 
 `npm run smoke` 使用临时资料和本机合成门户，验证主窗口 IPC、账号 Cookie 隔离、登录填写、同步、单次签到、Key 表单及 860px 窗口布局；不会读取已有 macOS 或 Windows 账号资料。Windows 上还使用真实 DPAPI 本地存储，macOS 上使用测试凭据适配器以避免访问系统钥匙串。
 
-`build:win` 输出 `dist/APIAccountHub-0.1.0-windows-x64.zip`，可以从 macOS 交叉构建。Windows 上还可生成 NSIS 安装包：
+`build:win` 输出 `dist/APIAccountHub-0.1.1-windows-x64.zip`，可以从 macOS 交叉构建。Windows 上还可生成带更新元数据的 NSIS 安装包：
 
 ```powershell
 npm run build:installer
 ```
 
-`.github/workflows/windows.yml` 在 Windows runner 上执行语法检查、单元测试、共享脚本回归和桌面冒烟测试，并上传 ZIP / 安装包作为 Actions artifact；不自动发布 Release。
+`.github/workflows/windows.yml` 在 Windows runner 上执行语法检查、单元测试、共享脚本回归、桌面冒烟测试和打包校验。推送 `windows-vMAJOR.MINOR.PATCH` 标签会触发 `.github/workflows/windows-release.yml`，校验标签与包版本一致后发布安装包、便携 ZIP、`latest.yml`、差分 blockmap 和 SHA-256 校验文件。Windows Release 明确标记为非 Latest，macOS Sparkle 更新仍使用 macOS Release 的 appcast。
 
 资源准备脚本会从 `Sources/APIAccountHub/Resources` 复制签到脚本并核对字节一致性。修改共享脚本后，重新执行 `npm start` 或构建即可更新副本。
 

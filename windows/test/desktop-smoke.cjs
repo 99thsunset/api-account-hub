@@ -22,6 +22,9 @@ module.exports = async function desktopSmoke({ mainWindow, browsers, store, acti
   }
   assert.equal(await evaluate("document.body.innerText.includes('添加第一个站点')"), true);
   assert.equal(await evaluate("typeof require === 'undefined'"), true);
+  const updateState = await bridge('checkForUpdates');
+  assert.equal(updateState.phase, 'portable');
+  assert.equal(updateState.installed, false);
   await capture('empty.png');
   let submissions = 0;
   let authenticatedReads = 0;
