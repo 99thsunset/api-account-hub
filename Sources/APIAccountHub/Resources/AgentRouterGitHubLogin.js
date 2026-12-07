@@ -123,7 +123,7 @@ function installAgentRouterGitHubLogin(expectedOrigin) {
         try {
             const user = JSON.parse(localStorage.getItem('user') || 'null');
             if (user && typeof user.checked_in === 'boolean') {
-                return user.checked_in ? 'succeeded' : 'alreadyCompleted';
+                return user.checked_in ? 'succeeded' : 'creditNotClaimed';
             }
         } catch (_) {}
         return 'waiting';

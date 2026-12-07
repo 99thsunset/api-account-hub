@@ -129,4 +129,8 @@ test('OAuth helper refuses unrelated origins and reports callback status only', 
     location.pathname = '/console';
     values.set('user', '{"id":1,"checked_in":true,"access_token":"private"}');
     assert.equal(api.callbackStatus(), 'succeeded');
+    values.set('user', '{"id":1,"checked_in":false}');
+    assert.equal(api.callbackStatus(), 'creditNotClaimed');
+    values.set('user', '{"id":1}');
+    assert.equal(api.callbackStatus(), 'waiting');
 });

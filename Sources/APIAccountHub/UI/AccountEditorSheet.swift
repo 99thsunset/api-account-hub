@@ -81,8 +81,8 @@ struct AccountEditorSheet: View {
                 }
 
                 if isAgentRouterProvider {
-                    Section("AgentRouter GitHub 登录签到") {
-                        Toggle("启用 GitHub 重新登录签到", isOn: $isGitHubLoginEnabled)
+                    Section("AgentRouter GitHub 凭据") {
+                        Toggle("自动填写已保存的 GitHub 凭据", isOn: $isGitHubLoginEnabled)
                             .tint(HubTheme.accent)
 
                         TextField("GitHub 用户名或邮箱", text: $gitHubUsername)
@@ -112,7 +112,7 @@ struct AccountEditorSheet: View {
                                 .tint(HubTheme.accent)
                         }
 
-                        Text("登录凭据保存在本机。未配置二次验证密钥时，遇到 GitHub 验证页面会暂停并提示你手动完成。")
+                        Text("签到时会优先使用此账号内置浏览器中的 GitHub 会话。开启后，GitHub 登录页可自动填写已保存的账号密码和 TOTP 密钥；额外安全验证仍需手动完成。")
                             .font(.caption)
                             .foregroundStyle(.secondary)
                             .fixedSize(horizontal: false, vertical: true)

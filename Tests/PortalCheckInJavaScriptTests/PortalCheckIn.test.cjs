@@ -130,15 +130,22 @@ test('standard Sub2API without a check-in route is reported as unrecognized', as
     assert.equal(calls.some((call) => call.method === 'POST'), false);
 });
 
-test('AgentRouter explains that a GitHub re-login triggers daily credit', async () => {
-    const { api, calls } = harness({}, {}, 'https://agentrouter.org');
-    const result = await api.background('');
-    assert.equal(result.status, 'requiresRelogin');
-    assert.equal(result.allowPageFallback, undefined);
-    assert.equal(calls.some((call) => call.method === 'POST'), false);
+test('AgentRouter explains that a GitHub re-login triggers daily credit on supported hosts', async () => {
+    for (const origin of [
+        'https://agentrouter.org',
+        'https://portal.agentrouter.org',
+        'https://ps.air-outer.com',
+        'https://portal.ps.air-outer.com'
+    ]) {
+        const { api, calls } = harness({}, {}, origin);
+        const result = await api.background('');
+        assert.equal(result.status, 'requiresRelogin');
+        assert.equal(result.allowPageFallback, undefined);
+        assert.equal(calls.some((call) => call.method === 'POST'), false);
 
-    const page = harness({}, {}, 'https://agentrouter.org');
-    assert.equal((await page.api.page('', true)).status, 'requiresRelogin');
+        const page = harness({}, {}, origin);
+        assert.equal((await page.api.page('', true)).status, 'requiresRelogin');
+    }
 });
 
 test('already completed, disabled and malformed status never submit', async () => {

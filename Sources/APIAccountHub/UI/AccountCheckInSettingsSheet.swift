@@ -51,7 +51,7 @@ struct AccountCheckInSettingsSheet: View {
                         .font(.caption)
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
-                    Text("支持 New API、星驰 API、Sub2API Pro 和 APIfuli 的已知接口。星驰需网页登录。AgentRouter 通过重新登录发放每日额度，请在网页中退出后选择 GitHub 登录，再同步数据核对。标准 Sub2API 没有统一签到接口。")
+                    Text("支持 New API、星驰 API、Sub2API Pro 和 APIfuli 的已知接口。星驰需网页登录。AgentRouter 会自动退出站点并启动 GitHub 重新登录；需要密码或验证时，请在此账号的网页登录窗口继续。标准 Sub2API 没有统一签到接口。")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
@@ -81,9 +81,9 @@ struct AccountCheckInSettingsSheet: View {
 
     private var modeDescription: String {
         switch settings.mode {
-        case .automatic: "优先识别 New API、星驰 API、Sub2API Pro 或 APIfuli 的签到接口。AgentRouter 通过重新登录发放额度，会提示你在网页中完成。"
+        case .automatic: "优先识别 New API、星驰 API、Sub2API Pro 或 APIfuli 的签到接口。AgentRouter 会启动 GitHub 重新登录领取额度。"
         case .page: "在账号的独立网页会话中查找并点击签到按钮，可在网页登录窗口内查看过程。"
-        case .background: "使用网页登录会话执行已知接口签到。AgentRouter 需要在网页中重新使用 GitHub 登录，后台不会自动退出或提交 OAuth。"
+        case .background: "使用账号的隔离网页会话执行签到。AgentRouter 会启动 GitHub 重新登录，交互验证需在网页登录窗口完成。"
         }
     }
 

@@ -385,12 +385,27 @@ final class AccountStore: ObservableObject {
             return AccountCheckInResult(status: .alreadyCompleted)
         }
         let settings = try (account.checkInSettings ?? AccountCheckInSettings()).validated()
+        let websiteHost = URL(string: websiteURL)?.host?.lowercased()
+        let supportsAgentRouterGitHubLogin = websiteHost == "agentrouter.org"
+            || websiteHost?.hasSuffix(".agentrouter.org") == true
+            || websiteHost == "ps.air-outer.com"
+            || websiteHost?.hasSuffix(".ps.air-outer.com") == true
+        let hasEnabledGitHubCredentials = account.agentRouterGitHubSettings?.isEnabled == true
         let githubCredentials: AgentRouterGitHubCredentials?
-        if account.agentRouterGitHubSettings?.isEnabled == true {
+        if supportsAgentRouterGitHubLogin {
+            let password: String?
+            let totpSecret: String?
+            if hasEnabledGitHubCredentials {
+                password = try secretVault.read(account: account.agentRouterGitHubPasswordVaultAccount)
+                totpSecret = try secretVault.read(account: account.agentRouterGitHubTOTPVaultAccount)
+            } else {
+                password = nil
+                totpSecret = nil
+            }
             githubCredentials = AgentRouterGitHubCredentials(
-                username: account.agentRouterGitHubSettings?.username,
-                password: try secretVault.read(account: account.agentRouterGitHubPasswordVaultAccount),
-                totpSecret: try secretVault.read(account: account.agentRouterGitHubTOTPVaultAccount),
+                username: hasEnabledGitHubCredentials ? account.agentRouterGitHubSettings?.username : nil,
+                password: password,
+                totpSecret: totpSecret,
                 continueExistingOAuth: pendingAgentRouterOAuthAccountIDs.contains(accountID)
             )
         } else {

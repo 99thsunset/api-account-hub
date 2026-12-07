@@ -211,6 +211,7 @@ struct ProviderDetailView: View {
         return host == "agentrouter.org"
             || host.hasSuffix(".agentrouter.org")
             || host == "ps.air-outer.com"
+            || host.hasSuffix(".ps.air-outer.com")
     }
 
     private var providerBanner: some View {

@@ -55,6 +55,7 @@ enum AccountCheckInStatus: String, Codable, Sendable {
     case needsVerification
     case needsGitHubCredentials
     case requiresRelogin
+    case creditNotClaimed
     case notEnabled
     case unsupported
     case uncertain
@@ -70,6 +71,7 @@ enum AccountCheckInStatus: String, Codable, Sendable {
         case .needsVerification: "需要人工验证"
         case .needsGitHubCredentials: "需要 GitHub 凭据"
         case .requiresRelogin: "需要重新登录领取额度"
+        case .creditNotClaimed: "额度未确认"
         case .notEnabled: "站点未开放签到"
         case .unsupported: "未识别签到方式"
         case .uncertain: "签到结果待确认"
@@ -82,8 +84,9 @@ enum AccountCheckInStatus: String, Codable, Sendable {
         case .succeeded, .alreadyCompleted: "今日签到已完成。"
         case .needsLogin: "打开网页登录，完成登录后重试签到。"
         case .needsVerification: "打开此账号的网页登录，完成 GitHub 授权、二次认证或人机验证后，再点一次签到。"
-        case .needsGitHubCredentials: "请在账号资料中启用 AgentRouter GitHub 重新登录，并填写 GitHub 用户名和密码后重试。"
-        case .requiresRelogin: "AgentRouter 通过退出后重新使用 GitHub 登录发放每日额度。可在账号资料中启用自动 GitHub 登录。"
+        case .needsGitHubCredentials: "GitHub 当前需要登录。请在此账号的网页登录中完成登录，或在账号资料中启用自动填写并保存 GitHub 凭据。"
+        case .requiresRelogin: "AgentRouter 会在签到时退出站点并启动 GitHub 重新登录。遇到登录或验证页面时，请在此账号的网页登录中完成操作。"
+        case .creditNotClaimed: "GitHub 登录已完成，但 AgentRouter 尚未确认今日额度。请核对该账号的额度与站点状态后再试。"
         case .notEnabled: "该站点已识别签到接口，但当前没有开放签到活动。"
         case .unsupported: "没有识别到兼容的签到接口或页面按钮。可在签到设置中指定签到页面和按钮选择器。"
         case .uncertain: "提交后的结果尚未确认，请先在官网核对今日签到状态。"

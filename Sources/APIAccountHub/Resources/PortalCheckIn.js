@@ -1,7 +1,8 @@
 function installPortalCheckIn(expectedOrigin) {
     if (location.origin !== expectedOrigin || window.__iApiCheckIn) return;
+    const portalHost = new URL(expectedOrigin).hostname.toLowerCase();
     const loginTriggeredCheckIn = ['agentrouter.org', 'ps.air-outer.com']
-        .includes(new URL(expectedOrigin).hostname.toLowerCase());
+        .some((host) => portalHost === host || portalHost.endsWith(`.${host}`));
 
     // Session headers stay inside this account's WebView and are never sent to Swift.
     const sessionHeaders = {};

@@ -43,11 +43,43 @@ final class AccountCheckInTests: XCTestCase {
 
     func testCheckInStatusSeparatesDisabledSitesFromUnrecognizedProtocols() {
         XCTAssertEqual(AccountCheckInStatus.requiresRelogin.title, "需要重新登录领取额度")
-        XCTAssertTrue(AccountCheckInStatus.requiresRelogin.guidance.contains("选择 GitHub 登录"))
+        XCTAssertTrue(AccountCheckInStatus.requiresRelogin.guidance.contains("GitHub"))
+        XCTAssertEqual(AccountCheckInStatus.creditNotClaimed.title, "额度未确认")
+        XCTAssertFalse(AccountCheckInStatus.creditNotClaimed.isSuccessful)
         XCTAssertEqual(AccountCheckInStatus.notEnabled.title, "站点未开放签到")
         XCTAssertEqual(AccountCheckInStatus.notEnabled.guidance, "该站点已识别签到接口，但当前没有开放签到活动。")
         XCTAssertEqual(AccountCheckInStatus.unsupported.title, "未识别签到方式")
         XCTAssertTrue(AccountCheckInStatus.unsupported.guidance.contains("按钮"))
+    }
+
+    @MainActor
+    func testAgentRouterAttemptsExistingGitHubSessionWhenCredentialAutofillIsDisabled() async throws {
+        let service = TestCheckInService(status: .needsVerification)
+        let store = AccountStore(
+            metadataStore: CheckInMetadataStore(),
+            secretVault: CheckInSecretVault(),
+            checkInService: service
+        )
+        let providerID = try store.addProvider(
+            name: "AgentRouter",
+            baseURL: "https://agentrouter.org/v1",
+            websiteURL: "https://agentrouter.org"
+        )
+        let accountID = try store.addAccount(
+            providerID: providerID,
+            name: "AgentRouter 账号",
+            loginUsername: nil,
+            loginPassword: nil,
+            agentRouterGitHubSettings: AgentRouterGitHubSettings(isEnabled: false)
+        )
+
+        let result = try await store.checkIn(providerID: providerID, accountID: accountID)
+
+        XCTAssertEqual(result.status, .needsVerification)
+        XCTAssertEqual(
+            service.lastGitHubCredentials,
+            AgentRouterGitHubCredentials(username: nil, password: nil, totpSecret: nil)
+        )
     }
 
     @MainActor
@@ -107,6 +139,7 @@ final class AccountCheckInTests: XCTestCase {
 @MainActor
 private final class TestCheckInService: PortalCheckInPerforming {
     var calls = 0
+    var lastGitHubCredentials: AgentRouterGitHubCredentials?
     let status: AccountCheckInStatus
     var balance: SyncedBalance?
     init(status: AccountCheckInStatus) { self.status = status }
@@ -118,6 +151,7 @@ private final class TestCheckInService: PortalCheckInPerforming {
         using webView: WKWebView?
     ) async throws -> AccountCheckInResult {
         calls += 1
+        lastGitHubCredentials = githubCredentials
         return AccountCheckInResult(status: status, balance: balance)
     }
 }

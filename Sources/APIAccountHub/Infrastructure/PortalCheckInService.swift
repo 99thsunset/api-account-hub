@@ -159,11 +159,11 @@ struct PortalCheckInService: PortalCheckInPerforming {
                     "return window.__iApiAgentRouterGitHub.callbackStatus();",
                     using: browser
                 )
-                if status == "succeeded" {
-                    return AccountCheckInResult(status: .succeeded)
-                }
-                if status == "alreadyCompleted" {
-                    return AccountCheckInResult(status: .alreadyCompleted)
+                switch status {
+                case "succeeded": return AccountCheckInResult(status: .succeeded)
+                case "alreadyCompleted": return AccountCheckInResult(status: .alreadyCompleted)
+                case "creditNotClaimed": return AccountCheckInResult(status: .creditNotClaimed)
+                default: break
                 }
                 shouldWaitForCurrentOAuth = currentURL.path == "/oauth/github"
             }
@@ -254,11 +254,11 @@ struct PortalCheckInService: PortalCheckInPerforming {
                     "return window.__iApiAgentRouterGitHub.callbackStatus();",
                     using: browser
                 )
-                if callbackStatus == "succeeded" {
-                    return AccountCheckInResult(status: .succeeded)
-                }
-                if callbackStatus == "alreadyCompleted" {
-                    return AccountCheckInResult(status: .alreadyCompleted)
+                switch callbackStatus {
+                case "succeeded": return AccountCheckInResult(status: .succeeded)
+                case "alreadyCompleted": return AccountCheckInResult(status: .alreadyCompleted)
+                case "creditNotClaimed": return AccountCheckInResult(status: .creditNotClaimed)
+                default: break
                 }
                 if currentURL.path == "/login", submittedPageURLs.isEmpty {
                     loginPageWaitCount += 1
