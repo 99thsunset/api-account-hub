@@ -185,6 +185,9 @@ final class AccountStore: ObservableObject {
             completedItems.append(
                 "API Key 新增 \(keyChanges.added)，改名 \(keyChanges.renamed)，官网未返回 \(keyChanges.missingFromPortal)"
             )
+            if keyChanges.merged > 0 {
+                completedItems.append("合并重复 Key \(keyChanges.merged) 条")
+            }
         }
         if payload.balance != nil {
             completedItems.append("更新余额")
@@ -593,7 +596,7 @@ final class AccountStore: ObservableObject {
         try commit(updatedProviders)
     }
 
-    private func applyPortalSync(
+    func applyPortalSync(
         _ payload: PortalSyncPayload,
         providerID: UUID,
         accountID: UUID
@@ -608,7 +611,9 @@ final class AccountStore: ObservableObject {
 
         var updatedProviders = providers
         var account = updatedProviders[providerIndex].accounts[accountIndex]
-        var newlyStoredCredentials: [String] = []
+        let previousKeyIDs = Set(account.keys.map(\.id))
+        var credentialChanges: [CredentialChange] = []
+        var credentialSnapshots: [CredentialSnapshot] = []
         var keyChanges: PortalKeySyncChanges?
 
         do {
@@ -616,7 +621,7 @@ final class AccountStore: ObservableObject {
                 keyChanges = try synchronizePortalKeys(
                     remoteKeys,
                     in: &account,
-                    newlyStoredCredentials: &newlyStoredCredentials
+                    credentialChanges: &credentialChanges
                 )
             }
 
@@ -629,20 +634,14 @@ final class AccountStore: ObservableObject {
             }
             account.lastSyncedAt = .now
             updatedProviders[providerIndex].accounts[accountIndex] = account
+            credentialSnapshots = try applyCredentialChanges(credentialChanges)
             try commit(updatedProviders)
         } catch {
-            var cleanupFailures: [String] = []
-            for credential in newlyStoredCredentials {
-                do {
-                    try secretVault.remove(account: credential)
-                } catch {
-                    cleanupFailures.append(error.localizedDescription)
-                }
-            }
-            if !cleanupFailures.isEmpty {
-                throw AccountStoreError.rollbackFailed(cleanupFailures.joined(separator: "；"))
-            }
+            try restoreCredentialSnapshots(credentialSnapshots)
             throw error
+        }
+        for keyID in previousKeyIDs.subtracting(account.keys.map(\.id)) {
+            cancelProbe(for: keyID)
         }
         return keyChanges
     }
@@ -650,13 +649,17 @@ final class AccountStore: ObservableObject {
     private func synchronizePortalKeys(
         _ remoteKeys: [RemoteAPIKey],
         in account: inout ProviderAccount,
-        newlyStoredCredentials: inout [String]
+        credentialChanges: inout [CredentialChange]
     ) throws -> PortalKeySyncChanges {
         var uniqueRemoteKeys: [RemoteAPIKey] = []
         var seenSecrets = Set<String>()
         for remoteKey in remoteKeys {
-            guard !remoteKey.secret.isEmpty,
-                  seenSecrets.insert(remoteKey.secret).inserted else {
+            let secret = RemoteAPIKey.normalizedSecret(
+                remoteKey.secret,
+                usesNewAPITokenFormat: remoteKey.usesNewAPITokenFormat
+            )
+            guard !secret.isEmpty,
+                  seenSecrets.insert(secret).inserted else {
                 continue
             }
 
@@ -664,27 +667,31 @@ final class AccountStore: ObservableObject {
             uniqueRemoteKeys.append(
                 RemoteAPIKey(
                     name: cleanName.isEmpty ? "同步密钥" : cleanName,
-                    secret: remoteKey.secret
+                    secret: secret,
+                    usesNewAPITokenFormat: remoteKey.usesNewAPITokenFormat
                 )
             )
         }
 
-        var manualSecrets = Set<String>()
-        var syncedKeyIndexes: [String: Int] = [:]
-        for (index, key) in account.keys.enumerated() {
-            guard let secret = try secretVault.read(account: key.keychainAccount) else { continue }
-            if key.portalSyncStatus == .manual {
-                manualSecrets.insert(secret)
-            } else if syncedKeyIndexes[secret] == nil {
-                syncedKeyIndexes[secret] = index
-            }
+        var storedSecrets: [UUID: String] = [:]
+        for key in account.keys {
+            storedSecrets[key.id] = try secretVault.read(account: key.keychainAccount)
         }
 
         var returnedKeyIDs = Set<UUID>()
+        var duplicateKeyIDs = Set<UUID>()
         var added = 0
         var renamed = 0
         for remoteKey in uniqueRemoteKeys {
-            if let index = syncedKeyIndexes[remoteKey.secret] {
+            let matchingIndexes = account.keys.indices.filter { index in
+                let key = account.keys[index]
+                guard !duplicateKeyIDs.contains(key.id), let secret = storedSecrets[key.id] else { return false }
+                return RemoteAPIKey.normalizedSecret(
+                    secret,
+                    usesNewAPITokenFormat: remoteKey.usesNewAPITokenFormat
+                ) == remoteKey.secret
+            }
+            if let index = matchingIndexes.first {
                 let keyID = account.keys[index].id
                 returnedKeyIDs.insert(keyID)
                 if account.keys[index].name != remoteKey.name {
@@ -692,19 +699,25 @@ final class AccountStore: ObservableObject {
                     renamed += 1
                 }
                 account.keys[index].portalSyncStatus = .synced
+                if storedSecrets[keyID] != remoteKey.secret {
+                    credentialChanges.append(CredentialChange(account: account.keys[index].keychainAccount, replacement: remoteKey.secret))
+                }
+                for duplicateIndex in matchingIndexes.dropFirst() {
+                    let duplicate = account.keys[duplicateIndex]
+                    duplicateKeyIDs.insert(duplicate.id)
+                    credentialChanges.append(CredentialChange(account: duplicate.keychainAccount, replacement: nil))
+                }
                 continue
             }
 
-            if manualSecrets.contains(remoteKey.secret) { continue }
-
             let key = APIKeyEntry(name: remoteKey.name, portalSyncStatus: .synced)
-            try secretVault.save(remoteKey.secret, account: key.keychainAccount)
-            newlyStoredCredentials.append(key.keychainAccount)
+            credentialChanges.append(CredentialChange(account: key.keychainAccount, replacement: remoteKey.secret))
             account.keys.append(key)
             returnedKeyIDs.insert(key.id)
             added += 1
         }
 
+        account.keys.removeAll { duplicateKeyIDs.contains($0.id) }
         var missingFromPortal = 0
         for index in account.keys.indices where account.keys[index].portalSyncStatus != .manual {
             if returnedKeyIDs.contains(account.keys[index].id) {
@@ -720,7 +733,8 @@ final class AccountStore: ObservableObject {
         return PortalKeySyncChanges(
             added: added,
             renamed: renamed,
-            missingFromPortal: missingFromPortal
+            missingFromPortal: missingFromPortal,
+            merged: duplicateKeyIDs.count
         )
     }
 

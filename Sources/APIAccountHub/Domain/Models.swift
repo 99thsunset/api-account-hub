@@ -281,11 +281,21 @@ struct PortalKeySyncChanges: Sendable {
     var added: Int
     var renamed: Int
     var missingFromPortal: Int
+    var merged: Int = 0
 }
 
 struct RemoteAPIKey: Sendable {
     var name: String
     var secret: String
+    var usesNewAPITokenFormat: Bool = false
+
+    static func normalizedSecret(_ value: String, usesNewAPITokenFormat: Bool) -> String {
+        let secret = value.trimmingCharacters(in: .whitespacesAndNewlines)
+        if usesNewAPITokenFormat, !secret.isEmpty, !secret.hasPrefix("sk-") {
+            return "sk-\(secret)"
+        }
+        return secret
+    }
 }
 
 struct APIKeyEntry: Identifiable, Codable, Equatable, Sendable {

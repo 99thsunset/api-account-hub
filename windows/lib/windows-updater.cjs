@@ -37,6 +37,14 @@ function hasAsset(release, name) {
     && asset.browser_download_url.startsWith('https://github.com/'));
 }
 
+function releasePageURL(tag) {
+  if (typeof tag !== 'string' || !/^windows-v(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)$/.test(tag)
+    || !versionParts(tag.slice('windows-v'.length))) {
+    throw new Error('Windows Release 标签无效。');
+  }
+  return `https://github.com/${OWNER}/${REPOSITORY}/releases/tag/${tag}`;
+}
+
 function selectWindowsRelease(releases, currentVersion) {
   if (!Array.isArray(releases) || !versionParts(currentVersion)) return null;
   return releases.filter((release) => {
@@ -46,6 +54,7 @@ function selectWindowsRelease(releases, currentVersion) {
       && release.prerelease === false
       && hasAsset(release, 'latest.yml')
       && hasAsset(release, `APIAccountHub-${version}-windows-x64-setup.exe`)
+      && hasAsset(release, `APIAccountHub-${version}-windows-x64.zip`)
       && compareVersions(version, currentVersion) > 0;
   }).sort((left, right) => compareVersions(releaseVersion(right), releaseVersion(left)))[0] ?? null;
 }
@@ -146,7 +155,6 @@ class WindowsUpdater {
   }
 
   async check({ manual = false } = {}) {
-    if (!this.installed) return this.snapshot();
     if (this.checkPromise) return this.checkPromise;
     if (this.downloadPromise || ['downloading', 'downloaded', 'installing'].includes(this.value.phase)) return this.snapshot();
 
@@ -161,10 +169,14 @@ class WindowsUpdater {
       const releases = await fetchReleases(this.fetcher);
       const release = selectWindowsRelease(releases, this.currentVersion);
       if (!release) {
-        return this.set({ phase: 'current', availableVersion: null, progress: null, error: null });
+        this.release = null;
+        return this.set({ phase: 'current', availableVersion: null, releasePage: RELEASE_PAGE, progress: null, error: null });
       }
       this.release = release;
-      this.set({ availableVersion: releaseVersion(release) });
+      this.set({ availableVersion: releaseVersion(release), releasePage: releasePageURL(release.tag_name) });
+      if (!this.installed) {
+        return this.set({ phase: 'available', availableVersion: releaseVersion(release), error: null });
+      }
       this.autoUpdater.setFeedURL({
         provider: 'generic',
         url: updateFeedURL(release.tag_name),
@@ -232,5 +244,6 @@ module.exports = {
   releaseVersion,
   selectWindowsRelease,
   updateFeedURL,
+  releasePageURL,
   versionParts
 };

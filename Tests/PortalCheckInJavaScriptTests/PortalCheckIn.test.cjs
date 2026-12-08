@@ -29,7 +29,8 @@ function harness(routes = {}, elements = {}, origin = 'https://portal.example') 
         fetch: async (input, init = {}) => {
             const url = new URL(String(input), location.href);
             const method = init.method || 'GET';
-            calls.push({ path: url.pathname, search: url.search, method, headers: init.headers });
+            calls.push({ path: url.pathname, search: url.search, method, headers: init.headers,
+                credentials: init.credentials, redirect: init.redirect, cache: init.cache });
             const route = routes[`${method} ${url.pathname}`];
             if (route instanceof Error) throw route;
             const response = typeof route === 'function' ? route() : route;
@@ -59,6 +60,25 @@ function control(text, onClick = () => {}, tag = 'button') {
 
 const newAPIStatus = (checked = false, enabled = true) => ({
     status: 200, body: { success: true, data: { enabled, stats: { checked_in_today: checked } } }
+});
+
+test('Sync GET reuses session headers in the browser and rejects cross-origin requests', async () => {
+    const { api, calls, window, location } = harness({
+        'GET /api/user/self': { status: 200, body: { success: true, data: { quota: 500000 } } }
+    });
+    await window.fetch('/api/user/self', { headers: { 'New-Api-User': 'fixture-user' } });
+    const response = await api.syncGet('/api/user/self');
+    assert.equal(response.status, 200);
+    const request = calls.at(-1);
+    assert.equal(request.headers['new-api-user'], 'fixture-user');
+    assert.equal(request.method, 'GET');
+    assert.equal(request.credentials, 'include');
+    assert.equal(request.redirect, 'error');
+    assert.equal(request.cache, 'no-store');
+    assert.throws(() => api.syncGet('https://other.example/api/user/self'), /同源/);
+    location.origin = 'https://github.com';
+    assert.throws(() => api.syncGet('/api/user/self'), /同源/);
+    assert.equal(calls.length, 2);
 });
 
 test('New API checks status before a single POST and refreshes balance', async () => {

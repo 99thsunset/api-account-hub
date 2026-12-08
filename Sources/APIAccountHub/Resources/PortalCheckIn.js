@@ -280,5 +280,15 @@ function installPortalCheckIn(expectedOrigin) {
         cancelled = true;
         controllers.forEach((controller) => controller.abort());
     };
-    window.__iApiCheckIn = { background, page, cancel };
+    const syncGet = (path, signal) => {
+        const url = sameOrigin(path);
+        if (location.origin !== expectedOrigin || !url || url.username || url.password || url.hash) {
+            throw new Error('同步接口必须与官网同源');
+        }
+        return originalFetch.call(window, url.href, {
+            method: 'GET', credentials: 'include', redirect: 'error', cache: 'no-store',
+            headers: { ...sessionHeaders, Accept: 'application/json' }, signal
+        });
+    };
+    window.__iApiCheckIn = { background, page, cancel, syncGet };
 }

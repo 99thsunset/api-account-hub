@@ -135,4 +135,89 @@ test('解析器拒绝不完整 Key 分页和掩码，不把单 Key 额度当账�
   assert.equal(parser.keys({ success: false, data: [{ key: 'synthetic-test-key' }] }), null);
 });
 
+test('AgentRouter 按站点配置将 quota 换算为 USD，金额字段不会重复换算', () => {
+  const status = { success: true, data: { quota_per_unit: 500000, display_in_currency: true } };
+  const conversion = parser.quotaConversion(status);
+  const context = { quotaConversion: conversion };
+  assert.deepEqual(parser.parse('balance', { data: { quota: 12375000 } }, {}, false, context), { value: '24.75', unit: 'USD' });
+  assert.deepEqual(parser.parse('balance', { data: { quota: 0 } }, {}, false, context), { value: '0', unit: 'USD' });
+  assert.deepEqual(parser.parse('balance', { data: { balance: 24.75, currency: 'USD' } }, {}, false, context), { value: '24.75', unit: 'USD' });
+  assert.deepEqual(parser.balance({ data: { quota: 12375000 } }), { value: '12375000', unit: '额度' });
+  for (const ratio of [0, -1, true, 'NaN', 'Infinity']) {
+    assert.equal(parser.quotaConversion({ success: true, data: { quota_per_unit: ratio, display_in_currency: true } }), null);
+  }
+  assert.equal(parser.quotaConversion({ ...status, success: false }), null);
+  assert.equal(parser.quotaConversion({ success: true, data: { quota_per_unit: 500000, display_in_currency: false } }), null);
+  assert.deepEqual(parser.parse('balance', { data: { quota: 12375000 } },
+    { balancePath: 'data.quota', balanceUnitPath: 'data.currency' }, true, context), { value: '24.75', unit: 'USD' });
+});
+
+test('New API 的 token 列表补一次 sk-，自定义 Key 接口保持实际值', () => {
+  const body = { success: true, data: [{ name: '官网名称', key: ' test-token\n' }] };
+  assert.equal(parser.parse('keys', body, {}, false, { endpoint: '/api/token/?p=1' })[0].secret, 'sk-test-token');
+  assert.equal(parser.parse('keys', body, {}, false, { endpoint: '/api/v1/keys' })[0].secret, 'test-token');
+  assert.equal(parser.normalizeSecret(' sk-test-token\n', true), 'sk-test-token');
+});
+
+test('同步更新原 Key 并合并前缀重复项，重复同步不添加，账号之间相互独立', (t) => {
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'iapi-sync-test-'));
+  t.after(() => fs.rmSync(directory, { recursive: true, force: true }));
+  const store = new Store(directory, vault());
+  const data = fixture();
+  const p = data.providers[0]; const a = p.accounts[0]; const original = a.keys[0];
+  original.isEnabled = false;
+  original.availableModels = ['model-a'];
+  data.credentials[0].value = ' sk-test-token\n';
+  const duplicateID = d.uuid();
+  a.keys.push({ id: duplicateID, name: '历史重复', portalSyncStatus: 'synced' });
+  data.credentials.push({ account: duplicateID, value: 'test-token' });
+  const otherID = d.uuid(); const otherKeyID = d.uuid();
+  p.accounts.push({ id: otherID, name: '其他账号', keys: [{ id: otherKeyID, name: '其他 Key' }] });
+  data.credentials.push({ account: otherKeyID, value: 'sk-test-token' });
+  store.commit(data);
+  const other = structuredClone(store.find(p.id, otherID).account);
+  const payload = { keys: [
+    { name: '官网名称', secret: 'test-token', usesNewAPITokenFormat: true },
+    { name: '响应重复', secret: 'sk-test-token', usesNewAPITokenFormat: true }
+  ] };
+
+  store.applyPortalSync(p.id, a.id, payload);
+  store.applyPortalSync(p.id, a.id, payload);
+
+  const current = store.find(p.id, a.id).account;
+  assert.equal(current.keys.length, 1);
+  assert.equal(current.keys[0].id, original.id);
+  assert.equal(current.keys[0].name, '官网名称');
+  assert.equal(current.keys[0].isEnabled, false);
+  assert.deepEqual(current.keys[0].availableModels, ['model-a']);
+  assert.equal(current.keys[0].portalSyncStatus, 'synced');
+  assert.equal(store.secret(original.id), 'sk-test-token');
+  assert.equal(store.secret(duplicateID), undefined);
+  assert.deepEqual(store.find(p.id, otherID).account, other);
+  store.applyPortalSync(p.id, a.id, { keys: [{ name: '官网名称', secret: 'distinct-token' }] });
+  assert.equal(store.find(p.id, a.id).account.keys.length, 2);
+  assert.equal(store.find(p.id, a.id).account.keys[0].portalSyncStatus, 'missingFromPortal');
+});
+
+test('Key 合并、凭据规范化与新增在写盘失败时整体回滚', (t) => {
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'iapi-sync-rollback-test-'));
+  t.after(() => fs.rmSync(directory, { recursive: true, force: true }));
+  const encryption = vault();
+  const store = new Store(directory, encryption);
+  const data = fixture(); const p = data.providers[0]; const a = p.accounts[0];
+  data.credentials[0].value = 'test-token';
+  const duplicateID = d.uuid();
+  a.keys.push({ id: duplicateID, name: '重复项' });
+  data.credentials.push({ account: duplicateID, value: 'sk-test-token' });
+  store.commit(data);
+  const previous = structuredClone(store.data);
+  encryption.encrypt = () => { throw new Error('模拟写盘失败'); };
+
+  assert.throws(() => store.applyPortalSync(p.id, a.id, { keys: [
+    { name: '更新名称', secret: 'test-token', usesNewAPITokenFormat: true },
+    { name: '新增', secret: 'new-token', usesNewAPITokenFormat: true }
+  ] }), /模拟写盘失败/);
+  assert.deepEqual(store.data, previous);
+});
+
 module.exports = { fixture };

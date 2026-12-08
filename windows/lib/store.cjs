@@ -3,6 +3,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const d = require('./domain.cjs');
+const { normalizeSecret } = require('./portal-parser.cjs');
 
 function atomicWrite(file, data) {
   fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });
@@ -68,6 +69,41 @@ class Store {
   }
 
   secret(name) { return this.data.credentials.find((c) => c.account === name)?.value; }
+
+  applyPortalSync(providerID, accountID, payload) {
+    this.transaction((next) => {
+      const current = this.find(providerID, accountID, null, next).account;
+      if (payload.keys !== undefined) {
+        const seen = new Set();
+        const remoteSecrets = new Set();
+        const duplicateIDs = new Set();
+        for (const remote of payload.keys) {
+          const secret = normalizeSecret(remote.secret, remote.usesNewAPITokenFormat);
+          if (!secret || remoteSecrets.has(secret)) continue;
+          remoteSecrets.add(secret);
+          const matches = current.keys.filter((key) => !duplicateIDs.has(key.id) && next.credentials.some((c) =>
+            c.account === key.id && normalizeSecret(c.value, remote.usesNewAPITokenFormat) === secret));
+          let entry = matches[0];
+          if (!entry) {
+            entry = { id: d.uuid(), isEnabled: true, availableModels: [], createdAt: d.now() };
+            current.keys.push(entry);
+          }
+          entry.name = remote.name.trim() || '同步密钥';
+          entry.portalSyncStatus = 'synced';
+          seen.add(entry.id);
+          for (const duplicate of matches.slice(1)) duplicateIDs.add(duplicate.id);
+          next.credentials = next.credentials.filter((c) => c.account !== entry.id);
+          next.credentials.push({ account: entry.id, value: secret });
+        }
+        current.keys = current.keys.filter((key) => !duplicateIDs.has(key.id));
+        next.credentials = next.credentials.filter((c) => !duplicateIDs.has(c.account));
+        for (const key of current.keys) if (key.portalSyncStatus !== 'manual' && !seen.has(key.id)) key.portalSyncStatus = 'missingFromPortal';
+      }
+      if (payload.balance) { current.balance = payload.balance.value; current.balanceUnit = payload.balance.unit; }
+      if (payload.models !== undefined) current.syncedModels = payload.models;
+      current.lastSyncedAt = d.now();
+    });
+  }
 
   mutate(action, input = {}) {
     if (!input || typeof input !== 'object') throw new Error('操作参数无效。');

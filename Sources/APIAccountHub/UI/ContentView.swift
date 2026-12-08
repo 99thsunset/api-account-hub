@@ -2,6 +2,7 @@ import SwiftUI
 
 struct ContentView: View {
     @ObservedObject var store: AccountStore
+    @ObservedObject var updater: AppUpdater
 
     @State private var selectedDestination: SidebarDestination? = .workbench
     @State private var providerEditor: ProviderEditorRoute?
@@ -181,6 +182,11 @@ struct ContentView: View {
         .navigationSplitViewColumnWidth(min: 170, ideal: 215, max: 275)
         .toolbar {
             ToolbarItemGroup(placement: .primaryAction) {
+                Button(action: updater.checkForUpdates) {
+                    Label("检查更新", systemImage: "arrow.clockwise")
+                }
+                .help("检查 macOS 版更新")
+
                 Button {
                     perform {
                         try DataExportPanel.save(

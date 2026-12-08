@@ -80,26 +80,7 @@ async function runSync(input) {
   if (account.keys.some((k) => operations.has(k.id))) throw new Error('此账号有 Key 正在测试，请等待完成。');
   return operation(account.id, '正在同步', async () => {
     const payload = await browsers.sync(input.providerID, account.id);
-    store.transaction((next) => {
-      const current = store.find(input.providerID, account.id, null, next).account;
-      if (payload.keys !== undefined) {
-        const seen = new Set();
-        for (const remote of payload.keys) {
-          let entry = current.keys.find((k) => next.credentials.some((c) => c.account === k.id && c.value === remote.secret));
-          if (!entry) {
-            entry = { id: d.uuid(), name: remote.name, isEnabled: true, availableModels: [], createdAt: d.now() };
-            current.keys.push(entry);
-            next.credentials.push({ account: entry.id, value: remote.secret });
-          }
-          entry.portalSyncStatus = 'synced';
-          seen.add(entry.id);
-        }
-        for (const key of current.keys) if (key.portalSyncStatus !== 'manual' && !seen.has(key.id)) key.portalSyncStatus = 'missingFromPortal';
-      }
-      if (payload.balance) { current.balance = payload.balance.value; current.balanceUnit = payload.balance.unit; }
-      if (payload.models !== undefined) current.syncedModels = payload.models;
-      current.lastSyncedAt = d.now();
-    });
+    store.applyPortalSync(input.providerID, account.id, payload);
     const completed = ['keys', 'balance', 'models'].filter((key) => payload[key] !== undefined)
       .map((key) => ({ keys: 'Key', balance: '余额', models: '站点模型' })[key]);
     return { message: `已同步${completed.join('、')}。${payload.failures.join(' ')}` };
@@ -197,12 +178,15 @@ async function action(name, input = {}) {
       portable: '便携版需手动更新，请前往 GitHub Release 下载新版安装包。',
       error: update.error || '检查更新失败，请稍后重试。'
     };
+    if (update.phase === 'available' && !update.installed) {
+      messages.available = `发现便携版 ${update.availableVersion}，可打开对应的 Windows Release 下载。`;
+    }
     return { ...update, message: messages[update.phase] || '正在检查更新。' };
   }
   if (name === 'downloadUpdate') return windowsUpdater.download();
   if (name === 'installUpdate') return windowsUpdater.install();
   if (name === 'openWindowsRelease') {
-    await shell.openExternal(RELEASE_PAGE);
+    await shell.openExternal(windowsUpdater.snapshot().releasePage || RELEASE_PAGE);
     return { message: '已打开 Windows 版 GitHub Releases。' };
   }
   if (name === 'openPortal') { await browsers.open(input.providerID, input.accountID); return { message: '已打开此账号的独立网页登录窗口。' }; }
@@ -310,7 +294,9 @@ else {
         currentVersion: app.getVersion(),
         installed: app.isPackaged && process.platform === 'win32' && isNsisInstalled(process.execPath),
         autoUpdater,
-        fetcher: (url, options) => net.fetch(url, options),
+        fetcher: testMode
+          ? async () => ({ ok: true, text: async () => '[]' })
+          : (url, options) => net.fetch(url, options),
         onChange: () => changed()
       });
       store = new Store(app.getPath('userData'), vault);
@@ -329,18 +315,16 @@ else {
         scheduler = setInterval(() => automaticCheckIns().catch(() => notify('自动签到检查失败，请重启应用后重试。', true)), 60000);
         scheduler.unref();
         powerMonitor.on('resume', () => automaticCheckIns().catch(() => notify('唤醒后签到检查失败，请手动重试。', true)));
-        if (windowsUpdater.snapshot().installed) {
-          updateStartupCheck = setTimeout(() => windowsUpdater.check({ manual: false }), 12000);
-          updateStartupCheck.unref();
-          updateScheduler = setInterval(() => windowsUpdater.check({ manual: false }), 12 * 60 * 60 * 1000);
-          updateScheduler.unref();
-          powerMonitor.on('resume', () => {
-            const checkedAt = windowsUpdater.snapshot().checkedAt;
-            if (!checkedAt || Date.now() - Date.parse(checkedAt) >= 6 * 60 * 60 * 1000) {
-              windowsUpdater.check({ manual: false });
-            }
-          });
-        }
+        updateStartupCheck = setTimeout(() => windowsUpdater.check({ manual: false }), 12000);
+        updateStartupCheck.unref();
+        updateScheduler = setInterval(() => windowsUpdater.check({ manual: false }), 12 * 60 * 60 * 1000);
+        updateScheduler.unref();
+        powerMonitor.on('resume', () => {
+          const checkedAt = windowsUpdater.snapshot().checkedAt;
+          if (!checkedAt || Date.now() - Date.parse(checkedAt) >= 6 * 60 * 60 * 1000) {
+            windowsUpdater.check({ manual: false });
+          }
+        });
         setTimeout(() => automaticCheckIns().catch(() => notify('启动后签到检查失败，请手动重试。', true)), 5000).unref();
       }
     } catch (error) { dialog.showErrorBox('无法启动 API 账号聚合', error.message); app.quit(); }

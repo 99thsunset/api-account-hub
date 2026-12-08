@@ -90,8 +90,12 @@ enum PortalSyncService {
         var observedPaths = capturedPaths(capturedResponses, websiteOrigin: websiteOrigin)
 
         if !endpoints.isEmpty {
+            var requestEndpoints = endpoints
+            if endpoints["balance"] != nil {
+                requestEndpoints.merge(statusEndpoints(websiteURL: websiteURL)) { current, _ in current }
+            }
             let configuredResponses = try await request(
-                endpoints,
+                requestEndpoints,
                 websiteOrigin: websiteOrigin,
                 using: webView
             )
@@ -107,10 +111,22 @@ enum PortalSyncService {
             ))
         }
 
-        let captured = capturedEndpointResponses(
+        var captured = capturedEndpointResponses(
             capturedResponses,
             websiteOrigin: websiteOrigin
         )
+        if payload.balance == nil {
+            var refreshEndpoints = statusEndpoints(websiteURL: websiteURL)
+            var refreshedPaths = Set<String>()
+            for name in captured.keys.filter({ $0.hasPrefix("balance.") }).sorted(by: >) {
+                if let path = captured[name]?.path, refreshedPaths.insert(path).inserted {
+                    refreshEndpoints[name] = path
+                }
+                captured[name] = nil
+            }
+            let refreshed = try await request(refreshEndpoints, websiteOrigin: websiteOrigin, using: webView)
+            captured.merge(refreshed) { _, current in current }
+        }
         let capturedPayload = automaticPayload(
             from: captured,
             discoveredManagementPages: []
@@ -272,7 +288,12 @@ enum PortalSyncService {
                     throw PortalSyncError.invalidMapping("余额字段")
                 }
                 let unit = try decodeValue(record, path: settings.balanceUnitPath).flatMap(stringValue)
-                payload.balance = SyncedBalance(value: value, unit: unit)
+                payload.balance = convertedBalance(
+                    value: value,
+                    fieldName: settings.balancePath.components(separatedBy: CharacterSet(charactersIn: "./")).last ?? "",
+                    unit: unit,
+                    conversion: balanceConversion(from: responses)
+                )
             } catch {
                 payload.failures.append("余额接口：\(error.localizedDescription)")
             }
@@ -319,7 +340,12 @@ enum PortalSyncService {
                     ) != nil)
                 let captureType = isAccountProfile ? "captured-profile" : "captured"
                 let name = "\(category).\(captureType).\(String(format: "%03d", index))"
-                responses[name] = BrowserResponse(status: capture.status, body: capture.body, error: nil)
+                responses[name] = BrowserResponse(
+                    status: capture.status,
+                    body: capture.body,
+                    error: nil,
+                    path: url.path + (url.query.map { "?\($0)" } ?? "")
+                )
             }
         }
         return responses
@@ -378,6 +404,20 @@ enum PortalSyncService {
         return path.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
     }
 
+    private static func statusEndpoints(websiteURL: String) -> [String: String] {
+        var endpoints = ["status.new-api": "/api/status"]
+        let prefix = websitePathPrefix(websiteURL)
+        if !prefix.isEmpty {
+            endpoints["status.new-api-prefixed"] = "/\(prefix)/api/status"
+        }
+        return endpoints
+    }
+
+    private static func usesNewAPITokenFormat(_ path: String) -> Bool {
+        let pathname = path.components(separatedBy: "?")[0]
+        return pathname.hasSuffix("/api/token/") || pathname.hasSuffix("/api/token")
+    }
+
     private static func appendDiscovered(
         _ paths: [String],
         category: String,
@@ -396,7 +436,6 @@ enum PortalSyncService {
         if (window.location.origin !== websiteOrigin) {
             throw new Error('请返回服务商官网页面后再同步');
         }
-
         const found = { keys: [], balance: [], models: [], managementPages: [] };
         const seen = { keys: new Set(), balance: new Set(), models: new Set(), managementPages: new Set() };
         const safeQueryNames = new Set(['p', 'page', 'size', 'limit', 'offset']);
@@ -461,7 +500,7 @@ enum PortalSyncService {
         }
     }
 
-    private static func automaticPayload(
+    static func automaticPayload(
         from responses: [String: BrowserResponse],
         discoveredManagementPages: [String]
     ) -> PortalSyncPayload {
@@ -473,7 +512,13 @@ enum PortalSyncService {
             ),
             label: "API Key",
             responses: responses,
-            decode: automaticKeys
+            decode: { response, endpoint in
+                automaticKeys(
+                    response,
+                    usesNewAPITokenFormat: usesNewAPITokenFormat(responses[endpoint]?.path ?? "")
+                        || endpoint == "keys.new-api" || endpoint == "keys.new-api-first-page"
+                )
+            }
         )
         let balanceResult = automaticValue(
             endpointNames: endpointNames(
@@ -483,7 +528,9 @@ enum PortalSyncService {
             ),
             label: "余额",
             responses: responses,
-            decode: automaticBalance
+            decode: { response, _ in
+                automaticBalance(response, conversion: balanceConversion(from: responses))
+            }
         )
         let modelsResult = automaticValue(
             endpointNames: endpointNames(
@@ -493,7 +540,7 @@ enum PortalSyncService {
             ),
             label: "模型",
             responses: responses,
-            decode: automaticModels
+            decode: { response, _ in automaticModels(response) }
         )
 
         var failures: [String] = []
@@ -546,7 +593,7 @@ enum PortalSyncService {
         endpointNames: [String],
         label: String,
         responses: [String: BrowserResponse],
-        decode: (Any) -> Value?
+        decode: (Any, String) -> Value?
     ) -> (value: Value?, errors: [String]) {
         var errors: [String] = []
         for endpointName in endpointNames {
@@ -557,7 +604,7 @@ enum PortalSyncService {
                     errors.append("\(endpointName)返回失败状态")
                     continue
                 }
-                if let value = decode(response) {
+                if let value = decode(response, endpointName) {
                     return (value, [])
                 }
                 errors.append("\(endpointName)响应结构未识别")
@@ -592,7 +639,7 @@ enum PortalSyncService {
         return fallback
     }
 
-    static func automaticKeys(_ response: Any) -> [RemoteAPIKey]? {
+    static func automaticKeys(_ response: Any, usesNewAPITokenFormat: Bool = false) -> [RemoteAPIKey]? {
         guard isSuccessful(response),
               !hasIncompletePaginatedKeyList(response, depth: 0),
               let records = findKeyRecords(in: response, depth: 0) else {
@@ -607,7 +654,11 @@ enum PortalSyncService {
                 return nil
             }
             let name = stringField(in: object, names: keyNameFieldNames) ?? "同步密钥"
-            return RemoteAPIKey(name: name, secret: secret)
+            return RemoteAPIKey(
+                name: name,
+                secret: RemoteAPIKey.normalizedSecret(secret, usesNewAPITokenFormat: usesNewAPITokenFormat),
+                usesNewAPITokenFormat: usesNewAPITokenFormat
+            )
         }
 
         return records.isEmpty || !keys.isEmpty ? keys : nil
@@ -688,15 +739,16 @@ enum PortalSyncService {
         secret.contains("*") || secret.contains("…") || secret.contains("...")
     }
 
-    nonisolated static func automaticBalance(_ response: Any) -> SyncedBalance? {
+    nonisolated static func automaticBalance(_ response: Any, conversion: PortalQuotaConversion? = nil) -> SyncedBalance? {
         guard isSuccessful(response) else { return nil }
-        return findBalance(in: response, depth: 0, inheritedUnit: nil)
+        return findBalance(in: response, depth: 0, inheritedUnit: nil, conversion: conversion)
     }
 
     private nonisolated static func findBalance(
         in response: Any,
         depth: Int,
-        inheritedUnit: String?
+        inheritedUnit: String?,
+        conversion: PortalQuotaConversion?
     ) -> SyncedBalance? {
         guard depth < 10, let object = response as? [String: Any], isSuccessful(object) else {
             return nil
@@ -709,13 +761,13 @@ enum PortalSyncService {
                 let normalizedName = normalizedFieldName(fieldName)
                 let defaultUnit = normalizedName.contains("quota") || normalizedName.contains("credit")
                     ? "额度" : nil
-                return SyncedBalance(value: value, unit: unit ?? defaultUnit)
+                return convertedBalance(value: value, fieldName: fieldName, unit: unit ?? defaultUnit, conversion: conversion)
             }
             if let balanceObject = rawValue as? [String: Any],
                let amount = fieldValue(in: balanceObject, named: "amount").flatMap(balanceValue)
                     ?? fieldValue(in: balanceObject, named: "value").flatMap(balanceValue) {
                 let balanceUnit = stringField(in: balanceObject, names: ["unit", "currency"]) ?? unit
-                return SyncedBalance(value: amount, unit: balanceUnit)
+                return convertedBalance(value: amount, fieldName: fieldName, unit: balanceUnit, conversion: conversion)
             }
         }
 
@@ -727,8 +779,39 @@ enum PortalSyncService {
             "account_summary", "user_summary"
         ] {
             if let nested = fieldValue(in: object, named: fieldName),
-               let balance = findBalance(in: nested, depth: depth + 1, inheritedUnit: unit) {
+               let balance = findBalance(in: nested, depth: depth + 1, inheritedUnit: unit, conversion: conversion) {
                 return balance
+            }
+        }
+        return nil
+    }
+
+    private nonisolated static func convertedBalance(
+        value: String,
+        fieldName: String,
+        unit: String?,
+        conversion: PortalQuotaConversion?
+    ) -> SyncedBalance {
+        let quotaFields: Set<String> = ["quota", "remainquota", "remainingquota", "availablequota"]
+        if quotaFields.contains(normalizedFieldName(fieldName)),
+           unit == nil || unit == "额度" || unit == "",
+           let conversion,
+           let numericValue = Double(value), numericValue.isFinite,
+           let quota = Decimal(string: value, locale: Locale(identifier: "en_US_POSIX")), !quota.isNaN {
+            let amount = quota / conversion.quotaPerUnit
+            if !amount.isNaN {
+                return SyncedBalance(value: NSDecimalNumber(decimal: amount).stringValue, unit: "USD")
+            }
+        }
+        return SyncedBalance(value: value, unit: unit)
+    }
+
+    private static func balanceConversion(from responses: [String: BrowserResponse]) -> PortalQuotaConversion? {
+        for name in ["status.new-api-prefixed", "status.new-api"] {
+            if let body = try? responseBody(named: name, from: responses),
+               let response = try? decodeJSONResponse(body, endpointName: "站点配置"),
+               let conversion = PortalQuotaConversion(response: response) {
+                return conversion
             }
         }
         return nil
@@ -895,6 +978,12 @@ enum PortalSyncService {
         if (window.location.origin !== websiteOrigin) {
             throw new Error('请返回服务商官网页面后再同步');
         }
+        const fetchForSync = (url, signal) => window.__iApiCheckIn?.syncGet
+            ? window.__iApiCheckIn.syncGet(url, signal)
+            : fetch(url, {
+                method: 'GET', credentials: 'include', redirect: 'error', cache: 'no-store',
+                headers: { 'Accept': 'application/json' }, signal
+            });
 
         const readBoundedBody = async (response) => {
             const declaredLength = Number(response.headers.get('Content-Length'));
@@ -958,13 +1047,7 @@ enum PortalSyncService {
                             let response;
                             let body;
                             try {
-                                response = await fetch(pageURL.href, {
-                                    method: 'GET',
-                                    credentials: 'include',
-                                    redirect: 'error',
-                                    headers: { 'Accept': 'application/json' },
-                                    signal: controller.signal
-                                });
+                                response = await fetchForSync(pageURL.href, controller.signal);
                                 if (!response.ok) {
                                     result[name] = { status: response.status };
                                     return;
@@ -1012,13 +1095,7 @@ enum PortalSyncService {
                     const controller = new AbortController();
                     const timeout = setTimeout(() => controller.abort(), 15000);
                     try {
-                        const response = await fetch(url.href, {
-                            method: 'GET',
-                            credentials: 'include',
-                            redirect: 'error',
-                            headers: { 'Accept': 'application/json' },
-                            signal: controller.signal
-                        });
+                        const response = await fetchForSync(url.href, controller.signal);
                         if (!response.ok) {
                             result[name] = { status: response.status };
                             return;
@@ -1053,7 +1130,10 @@ enum PortalSyncService {
                 throw PortalSyncError.invalidResponse
             }
 
-            let responses = try JSONDecoder().decode([String: BrowserResponse].self, from: data)
+            var responses = try JSONDecoder().decode([String: BrowserResponse].self, from: data)
+            for name in responses.keys {
+                responses[name]?.path = endpoints[name]
+            }
             return responses
         } catch let error as PortalSyncError {
             throw error
@@ -1109,7 +1189,12 @@ enum PortalSyncService {
                   !secret.isEmpty else { return nil }
             let name = try resolve(settings.keyNamePath, in: record).flatMap(stringValue)
                 ?? "同步密钥"
-            return RemoteAPIKey(name: name, secret: secret)
+            let usesTokenFormat = usesNewAPITokenFormat(settings.keysEndpoint)
+            return RemoteAPIKey(
+                name: name,
+                secret: RemoteAPIKey.normalizedSecret(secret, usesNewAPITokenFormat: usesTokenFormat),
+                usesNewAPITokenFormat: usesTokenFormat
+            )
         }
     }
 
@@ -1170,10 +1255,30 @@ private struct DiscoveredPortalEndpoints: Decodable {
     var managementPages: [String] = []
 }
 
-private struct BrowserResponse: Decodable {
+struct BrowserResponse: Decodable {
     var status: Int?
     var body: String?
     var error: String?
+    var path: String? = nil
+}
+
+struct PortalQuotaConversion: Sendable {
+    var quotaPerUnit: Decimal
+
+    init?(response: Any) {
+        guard let object = response as? [String: Any],
+              object["success"] as? Bool == true,
+              let data = object["data"] as? [String: Any],
+              data["display_in_currency"] as? Bool == true,
+              let rawRatio = data["quota_per_unit"],
+              (rawRatio as? NSNumber).map({ CFGetTypeID($0) != CFBooleanGetTypeID() }) ?? (rawRatio is String),
+              let numericRatio = Double(String(describing: rawRatio)), numericRatio.isFinite, numericRatio > 0,
+              let ratio = Decimal(string: String(describing: rawRatio), locale: Locale(identifier: "en_US_POSIX")),
+              !ratio.isNaN, ratio > 0 else {
+            return nil
+        }
+        quotaPerUnit = ratio
+    }
 }
 
 enum PortalSyncError: LocalizedError {

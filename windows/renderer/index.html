@@ -15,7 +15,7 @@
     <div class="sidebar-label"><span>中转站</span><button class="icon-button" data-action="addProvider" aria-label="添加中转站"><svg aria-hidden="true"><use href="#i-plus"></use></svg></button></div>
     <label class="search sidebar-search"><svg aria-hidden="true"><use href="#i-search"></use></svg><input id="providerSearch" type="search" placeholder="查找中转站" aria-label="查找中转站"></label>
     <nav id="providers" class="provider-nav" aria-label="中转站列表"></nav>
-    <div class="sidebar-bottom"><button class="nav-item" data-action="settings" id="settingsNav"><svg aria-hidden="true"><use href="#i-settings"></use></svg>数据与设置</button><span class="local-indicator"><span></span>资料保存在本机</span></div>
+    <div class="sidebar-bottom"><button class="nav-item update-nav" data-action="checkForUpdates" id="updateNav"><svg aria-hidden="true"><use href="#i-refresh"></use></svg><span>检查更新</span></button><button class="nav-item" data-action="settings" id="settingsNav"><svg aria-hidden="true"><use href="#i-settings"></use></svg>数据与设置</button><span class="local-indicator"><span></span>资料保存在本机</span></div>
   </aside>
   <main id="main" tabindex="-1"><div class="loading-state" role="status">正在读取本地资料…</div></main>
   <dialog id="editor" aria-labelledby="dialogTitle"><form id="editorForm"><div class="dialog-heading"><h2 id="dialogTitle"></h2><button type="button" class="icon-button" data-action="closeDialog" aria-label="关闭对话框"><svg aria-hidden="true"><use href="#i-close"></use></svg></button></div><div id="dialogBody"></div><p id="dialogError" class="form-error" role="alert"></p><div class="dialog-actions"><button type="button" data-action="closeDialog">取消</button><button type="submit" class="primary" id="dialogSubmit">保存</button></div></form></dialog>

@@ -8,7 +8,7 @@ struct APIAccountHubApp: App {
 
     var body: some Scene {
         WindowGroup {
-            ContentView(store: accountStore)
+            ContentView(store: accountStore, updater: updater)
                 .frame(minWidth: 620, minHeight: 420)
                 .task { accountStore.startAutomaticCheckIns() }
         }

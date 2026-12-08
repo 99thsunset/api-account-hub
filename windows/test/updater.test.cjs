@@ -10,6 +10,7 @@ const {
   compareVersions,
   fetchReleases,
   isNsisInstalled,
+  releasePageURL,
   releaseVersion,
   selectWindowsRelease,
   updateFeedURL,
@@ -22,6 +23,7 @@ function makeRelease(version, overrides = {}) {
     draft: false,
     prerelease: false,
     assets: [
+      { name: `APIAccountHub-${version}-windows-x64.zip`, size: 5000, browser_download_url: `https://github.com/99thsunset/api-account-hub/releases/download/windows-v${version}/APIAccountHub-${version}-windows-x64.zip` },
       { name: 'latest.yml', size: 300, browser_download_url: `https://github.com/99thsunset/api-account-hub/releases/download/windows-v${version}/latest.yml` },
       { name: `APIAccountHub-${version}-windows-x64-setup.exe`, size: 5000, browser_download_url: `https://github.com/99thsunset/api-account-hub/releases/download/windows-v${version}/setup.exe` }
     ],
@@ -80,6 +82,13 @@ test('更新源只能指向固定仓库的规范 Windows Release 标签', () => 
   }
 });
 
+test('便携版 Release 链接只能指向固定仓库的对应 Windows 标签', () => {
+  assert.equal(releasePageURL('windows-v0.2.0'), 'https://github.com/99thsunset/api-account-hub/releases/tag/windows-v0.2.0');
+  for (const value of ['v0.2.0', 'windows-v01.2.0', 'windows-v1.2.3/../../other', 'https://evil.test/windows-v1.2.3']) {
+    assert.throws(() => releasePageURL(value), /标签无效/);
+  }
+});
+
 test('GitHub Release API 使用固定端点、限制重定向和响应体大小', async () => {
   let request;
   const releases = [makeRelease('0.2.0')];
@@ -106,17 +115,36 @@ test('只把 NSIS 安装目录识别为可自动更新环境', () => {
   assert.equal(isNsisInstalled('relative/APIAccountHub.exe', () => true), false);
 });
 
-test('便携版检查不访问 GitHub，也不调用 electron-updater', async () => {
+test('便携版检查可发现新版并提供对应下载页，不调用安装更新器', async () => {
   const { autoUpdater, calls } = updaterDouble();
   const updater = new WindowsUpdater({ currentVersion: '0.1.0', installed: false, autoUpdater,
-    fetcher: async () => { throw new Error('must not fetch'); } });
+    fetcher: async () => response(200, JSON.stringify([makeRelease('0.2.0')])) });
 
-  assert.equal((await updater.check()).phase, 'portable');
+  const update = await updater.check();
+  assert.equal(update.phase, 'available');
+  assert.equal(update.availableVersion, '0.2.0');
+  assert.equal(update.releasePage, 'https://github.com/99thsunset/api-account-hub/releases/tag/windows-v0.2.0');
   assert.equal(updater.snapshot().installed, false);
   assert.equal(calls.checks, 0);
   assert.deepEqual(calls.feeds, []);
   assert.equal(autoUpdater.autoDownload, false);
   assert.equal(autoUpdater.autoInstallOnAppQuit, false);
+});
+
+test('便携版无更新时报告最新版本，网络错误后可手动重试', async () => {
+  const { autoUpdater, calls } = updaterDouble();
+  let attempts = 0;
+  const updater = new WindowsUpdater({ currentVersion: '0.2.0', installed: false, autoUpdater,
+    fetcher: async () => {
+      attempts++;
+      if (attempts === 1) throw new Error('network unavailable');
+      return response(200, JSON.stringify([makeRelease('0.2.0')]));
+    } });
+
+  assert.equal((await updater.check()).phase, 'error');
+  assert.equal((await updater.check({ manual: true })).phase, 'current');
+  assert.equal(calls.checks, 0);
+  assert.equal(calls.feeds.length, 0);
 });
 
 test('安装版检查只设定经过验证的 Windows feed，并可在网络错误后重试', async () => {

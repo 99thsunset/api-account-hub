@@ -4,9 +4,9 @@
 
 ## 使用
 
-解压 `APIAccountHub-0.1.1-windows-x64.zip` 到固定目录，然后运行 `APIAccountHub.exe`。请保留同一目录内的全部运行时文件，不能单独复制 EXE。便携 ZIP 不支持应用内自动安装更新，发布新版本时需要重新下载并解压。
+解压 `APIAccountHub-0.1.1-windows-x64.zip` 到固定目录，然后运行 `APIAccountHub.exe`。请保留同一目录内的全部运行时文件，不能单独复制 EXE。便携版会在启动后及每 12 小时检查更新；发现新版本时会提示并打开对应 Windows Release 下载新版 ZIP，下载后需退出应用并替换文件夹。
 
-也可从 [Windows v0.1.1 Release](https://github.com/99thsunset/api-account-hub/releases/tag/windows-v0.1.1) 下载 `APIAccountHub-0.1.1-windows-x64-setup.exe`，安装到当前 Windows 用户目录。v0.1.0 安装版没有更新器，需手动安装 v0.1.1 一次；之后安装版会在启动后及每 12 小时检查更新，电脑唤醒时也会补查。发现新版本后先由用户确认下载，下载完成后再确认重启安装。检查和下载需要连接 GitHub。
+也可从 [Windows v0.1.1 Release](https://github.com/99thsunset/api-account-hub/releases/tag/windows-v0.1.1) 下载 `APIAccountHub-0.1.1-windows-x64-setup.exe`，安装到当前 Windows 用户目录。v0.1.0 安装版没有更新器，需手动安装 v0.1.1 一次；之后安装版会在启动后及每 12 小时检查更新，电脑唤醒时也会补查。侧栏的“检查更新”按钮可随时手动查询。发现新版本后先由用户确认下载，下载完成后再确认重启安装。检查和下载需要连接 GitHub。
 
 Windows 安装包目前未进行 Authenticode 代码签名。自动更新通过 HTTPS 获取固定 GitHub 仓库的 Release 元数据，并校验安装包 SHA-512；首次下载或运行安装程序时，Windows 仍可能显示来源提示。
 
@@ -32,7 +32,7 @@ node scripts/verify-backup-interop.cjs
 - 登录同步优先解析页面已经成功返回的同源 JSON，再探测已知 Sub2API、New API / One API 接口。支持自定义同源相对接口及 JSON 字段路径。Sub2API Key 分页上限 1000 条，分页失败、结果不完整或合并超过 2 MB 时不写入部分列表。
 - Key 的 `/models` 结果和站点模型目录分开展示；测试超时 15 秒、最大响应 2 MB，拒绝重定向。
 - 手动、每日和可中止的串行批量签到，复用已知平台的签到脚本。每日先保存尝试记录，自动任务当天只尝试一次。结果不确定时提示核对官网，不自动重复提交。
-- AgentRouter GitHub 登录支持按账号启用保存的用户名、密码和可选 Base32 TOTP 密钥，遇到 CAPTCHA 或未支持的验证交给用户处理。网页登录只允许登记官网和 GitHub；其他第三方 OAuth 域名尚未适配。
+- AgentRouter GitHub 登录支持按账号启用保存的用户名、密码和可选 Base32 TOTP 密钥。确认额度后会自动关闭网页登录窗口；额度未确认或遇到 CAPTCHA、未支持的验证时保留窗口供用户检查和处理。网页登录只允许登记官网和 GitHub；其他第三方 OAuth 域名尚未适配。
 - 加密备份、恢复、单 Key JSON 导出、全部 JSON 导出、登录 Windows 时启动。
 - 登录启动依赖应用所在路径；移动便携版后，应关闭再开启该选项。
 - 关闭主窗口会退出应用并停止定时任务。

@@ -2,12 +2,13 @@
 
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
+const os = require('node:os');
 const path = require('node:path');
 const http = require('node:http');
 const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 module.exports = async function desktopSmoke({ mainWindow, browsers, store, action }) {
-  const directory = path.resolve(__dirname, '..', '..', '.impeccable', 'review', 'windows');
+  const directory = path.join(os.tmpdir(), `api-account-hub-windows-smoke-${process.pid}`);
   fs.mkdirSync(directory, { recursive: true });
   const evaluate = (source) => mainWindow.webContents.executeJavaScript(source, true);
   const bridge = (name, input = {}) => evaluate(`window.hub.invoke(${JSON.stringify(name)},${JSON.stringify(input)})`);
@@ -23,8 +24,23 @@ module.exports = async function desktopSmoke({ mainWindow, browsers, store, acti
   assert.equal(await evaluate("document.body.innerText.includes('添加第一个站点')"), true);
   assert.equal(await evaluate("typeof require === 'undefined'"), true);
   const updateState = await bridge('checkForUpdates');
-  assert.equal(updateState.phase, 'portable');
+  assert.equal(updateState.phase, 'current');
   assert.equal(updateState.installed, false);
+  const currentState = await bridge('getState');
+  mainWindow.webContents.send('hub:state', { ...currentState, update: {
+    phase: 'available', currentVersion: '0.1.0', availableVersion: '0.2.0', installed: false
+  } });
+  await settle();
+  assert.equal(await evaluate("document.querySelector('#updateNav').innerText.includes('发现新版本')"), true);
+  assert.equal(await evaluate("document.querySelector('.update-banner').innerText.includes('下载便携版')"), true);
+  mainWindow.webContents.send('hub:state', currentState);
+  await settle();
+  await evaluate("document.querySelector('#updateNav').click()");
+  for (let i = 0; i < 50; i++) {
+    if (await evaluate("document.querySelector('#toast').innerText.includes('已是最新版本')")) break;
+    await delay(50);
+  }
+  assert.equal(await evaluate("document.querySelector('#toast').innerText.includes('已是最新版本')"), true);
   await capture('empty.png');
   let submissions = 0;
   let authenticatedReads = 0;

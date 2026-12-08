@@ -4,7 +4,7 @@
 
 Windows 10 / 11 64 位版本位于 [`windows/`](windows/README.md)，使用独立的 Electron 应用，支持多站点、多账号、多 Key、网页登录同步、签到和加密备份迁移。构建便携版使用 `cd windows && npm ci && npm run build:win`，产物为 `windows/dist/APIAccountHub-0.1.1-windows-x64.zip`；解压全部文件后运行 `APIAccountHub.exe`。两个平台可通过 `.iapibackup` 加密备份交换资料，网页登录会话需要重新登录。
 
-Windows 下载：[安装包](https://github.com/99thsunset/api-account-hub/releases/download/windows-v0.1.1/APIAccountHub-0.1.1-windows-x64-setup.exe) · [便携 ZIP](https://github.com/99thsunset/api-account-hub/releases/download/windows-v0.1.1/APIAccountHub-0.1.1-windows-x64.zip) · [版本说明](https://github.com/99thsunset/api-account-hub/releases/tag/windows-v0.1.1)。Windows 安装版从 v0.1.1 起会检查 GitHub 上的新版本；v0.1.0 安装版需手动安装 v0.1.1 一次。便携 ZIP 仍需手动更新。Windows 使用独立版本标签，macOS 在线更新继续使用带签名 appcast 的 macOS Release。
+Windows 下载：[安装包](https://github.com/99thsunset/api-account-hub/releases/download/windows-v0.1.1/APIAccountHub-0.1.1-windows-x64-setup.exe) · [便携 ZIP](https://github.com/99thsunset/api-account-hub/releases/download/windows-v0.1.1/APIAccountHub-0.1.1-windows-x64.zip) · [版本说明](https://github.com/99thsunset/api-account-hub/releases/tag/windows-v0.1.1)。Windows 版会在启动后及每 12 小时检查更新，侧栏也可手动检查；便携版提示后需下载并替换 ZIP 文件夹，安装版下载后可确认重启安装。v0.1.0 安装版需手动安装 v0.1.1 一次。Windows 使用独立版本标签，macOS 在线更新继续使用带签名 appcast 的 macOS Release。
 
 ## 运行
 
@@ -54,6 +54,8 @@ Sparkle 私钥保存在该仓库的 Actions Secret `SPARKLE_EDDSA_PRIVATE_KEY` �
 - 工作台汇总显示各账号余额和模型目录，账号详情展示对应同步信息。
 - 可同时管理多个 API 中转站，各站点的官网、API 请求地址、账号、同步设置和密钥相互独立。一个账号可维护多条 API Key。
 - 官网同步按 API Key、余额和模型目录分别报告结果。未出现在最近一次成功密钥列表中的已同步 Key 会被标记，不会自动删除。
+- 同步按同一账号下的 Key 实际值更新原记录及官网名称，保留本地启用状态和测试记录；已有的相同 Key 会合并。New API / AgentRouter 的 `/api/token/` 返回值会按站点规则补齐 `sk-` 前缀，其他 Key 接口保持原格式。同名但实际值不同的 Key 分别保存。
+- 余额同步会重新请求已识别的余额接口。New API / AgentRouter 开启金额显示时，按同源 `/api/status` 返回的 `quota_per_unit` 将原始额度换算为 USD；缺少有效换算配置时保留原始额度和单位。
 - 工作台的“全站模型目录”只统计站点目录接口返回的模型；每个 API Key 的 `/models` 权限结果单独显示在账号详情中。
 - 自动将旧版中转站资料迁入该站点的“默认账号”。登录密码和 API Key 需要在本地凭据库中重新保存。
 - 密钥列表保持掩码，复制和导出操作会按选择的范围读取凭据。

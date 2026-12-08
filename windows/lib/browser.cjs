@@ -43,7 +43,7 @@ class PortalBrowsers {
       icon: path.join(__dirname, '..', 'assets', 'icon.png'), backgroundColor: '#ffffff',
       webPreferences: { partition, nodeIntegration: false, contextIsolation: true, sandbox: true,
         webSecurity: true, allowRunningInsecureContent: false, devTools: false, spellcheck: false } });
-    const entry = { window, origin, providerID, accountID, ready: null };
+    const entry = { window, origin, providerID, accountID, ready: null, closeAfterCheckIn: false };
     this.windows.set(accountID, entry);
     const allowed = (raw) => {
       try { const url = new URL(raw); return url.origin === origin || url.origin === 'https://github.com'; }
@@ -63,6 +63,7 @@ class PortalBrowsers {
       this.fill(entry, false).catch(() => { /* No matching login form is an expected page state. */ });
     });
     window.on('close', (event) => {
+      if (entry.closeAfterCheckIn) { entry.closeAfterCheckIn = false; return; }
       if (this.callbacks.busy(accountID)) { event.preventDefault(); window.hide(); }
     });
     window.on('closed', () => {
@@ -127,7 +128,7 @@ class PortalBrowsers {
     if (new URL(entry.window.webContents.getURL()).origin !== entry.origin) throw new Error('请返回服务商官网页面后再同步。');
     const { provider } = this.store.find(providerID, accountID);
     const settings = provider.syncSettings || d.syncSettings();
-    const captured = await this.evaluate(entry, 'window.__iApiWindowsSync?.captured() || []');
+    const captured = (await this.evaluate(entry, 'window.__iApiWindowsSync?.captured() || []')).reverse();
     const payload = { failures: [] };
     const prefix = new URL(provider.websiteURL).pathname.replace(/\/$/, '');
     const fallbacks = {
@@ -135,6 +136,14 @@ class PortalBrowsers {
       balance: ['/api/v1/user/profile', '/api/v1/auth/me', '/api/user/self'],
       models: ['/api/v1/model-plaza', '/api/user/models', '/api/models']
     };
+    let conversion = null;
+    for (const endpoint of [...new Set(prefix ? [prefix + '/api/status', '/api/status'] : ['/api/status'])]) {
+      try {
+        const status = await this.evaluate(entry, `window.__iApiWindowsSync.request(${JSON.stringify(endpoint)},false)`);
+        conversion = parser.quotaConversion(status);
+        if (conversion !== null) break;
+      } catch { /* Sites without a quota conversion retain their original balance units. */ }
+    }
     for (const category of ['keys', 'balance', 'models']) {
       const configured = settings[`${category}Endpoint`];
       if (!configured) for (const item of captured) {
@@ -143,7 +152,10 @@ class PortalBrowsers {
           const modelPath = /model/i.test(item.path);
           if ((category === 'keys' && !keyPath) || (category === 'models' && !modelPath)
             || (category === 'balance' && (keyPath || modelPath))) continue;
-          const parsed = parser.parse(category, JSON.parse(item.body), settings);
+          const body = category === 'balance'
+            ? await this.evaluate(entry, `window.__iApiWindowsSync.request(${JSON.stringify(item.path)},false)`)
+            : JSON.parse(item.body);
+          const parsed = parser.parse(category, body, settings, false, { endpoint: item.path, quotaConversion: conversion });
           if (parsed !== null) { payload[category] = parsed; break; }
         } catch { /* Invalid captures cannot update local data. */ }
       }
@@ -154,7 +166,7 @@ class PortalBrowsers {
           const pagination = category === 'keys' && /\/api\/v1\/keys(?:[/?]|$)/.test(endpoint);
           const body = await this.evaluate(entry,
             `window.__iApiWindowsSync.request(${JSON.stringify(endpoint)},${pagination})`);
-          const parsed = parser.parse(category, body, settings, !!configured);
+          const parsed = parser.parse(category, body, settings, !!configured, { endpoint, quotaConversion: conversion });
           if (parsed !== null) { payload[category] = parsed; break; }
         } catch { /* Fall through to the next documented read-only endpoint. */ }
       }
@@ -170,20 +182,20 @@ class PortalBrowsers {
     const { provider, account } = this.store.find(providerID, accountID);
     const settings = d.checkInSettings(account.checkInSettings);
     const current = new URL(entry.window.webContents.getURL());
-    if (this.pendingOAuth.has(accountID) && current.origin === 'https://github.com') return this.github(entry, account, true);
+    if (this.pendingOAuth.has(accountID) && current.origin === 'https://github.com') return this.finishGitHubCheckIn(entry, account, true);
     if (current.origin !== entry.origin) return { status: 'needsLogin' };
     await delay(1500);
     const prefix = new URL(provider.websiteURL).pathname.replace(/\/$/, '');
     let reply;
     if (settings.mode !== 'page') {
       reply = await this.evaluate(entry, `window.__iApiCheckIn.background(${JSON.stringify(prefix)})`);
-      if (['requiresRelogin', 'needsLogin'].includes(reply.status) && isAgentRouter(entry.origin)) return this.github(entry, account, false);
+      if (['requiresRelogin', 'needsLogin'].includes(reply.status) && isAgentRouter(entry.origin)) return this.finishGitHubCheckIn(entry, account, false);
       if (settings.mode === 'background' || reply.allowPageFallback !== true) return this.attention(entry, reply);
     }
     if (settings.pagePath) await entry.window.loadURL(new URL(settings.pagePath, entry.origin).href);
     for (let i = 0; i < 3; i++) {
       reply = await this.evaluate(entry, `window.__iApiCheckIn.page(${JSON.stringify(settings.buttonSelector)},${i < 2})`);
-      if (['requiresRelogin', 'needsLogin'].includes(reply.status) && isAgentRouter(entry.origin)) return this.github(entry, account, false);
+      if (['requiresRelogin', 'needsLogin'].includes(reply.status) && isAgentRouter(entry.origin)) return this.finishGitHubCheckIn(entry, account, false);
       if (reply.status !== 'navigate') return this.attention(entry, reply);
       const next = new URL(reply.path);
       if (next.origin !== entry.origin) return this.attention(entry, { status: 'needsVerification' });
@@ -195,6 +207,15 @@ class PortalBrowsers {
   attention(entry, reply) {
     if (['needsLogin', 'needsVerification', 'needsGitHubCredentials', 'requiresRelogin'].includes(reply.status)) entry.window.show();
     return reply;
+  }
+
+  async finishGitHubCheckIn(entry, account, continuing) {
+    const result = await this.github(entry, account, continuing);
+    if (['succeeded', 'alreadyCompleted'].includes(result.status) && !entry.window.isDestroyed()) {
+      entry.closeAfterCheckIn = true;
+      entry.window.close();
+    }
+    return result;
   }
 
   async github(entry, account, continuing) {
