@@ -1,13 +1,17 @@
 #!/usr/bin/env python3
-import sys
+import argparse
 import xml.etree.ElementTree as ET
 
 
 def main() -> int:
-    if len(sys.argv) != 5:
-        raise SystemExit("usage: verify-appcast.py APPCAST VERSION BUILD ASSET_URL")
-
-    appcast_path, version, build, asset_url = sys.argv[1:]
+    parser = argparse.ArgumentParser(description="Validate a generated Sparkle release entry.")
+    parser.add_argument("appcast")
+    parser.add_argument("version")
+    parser.add_argument("build")
+    parser.add_argument("asset_url")
+    parser.add_argument("--require-critical", action="store_true")
+    args = parser.parse_args()
+    appcast_path, version, build, asset_url = args.appcast, args.version, args.build, args.asset_url
     namespace = {"sparkle": "http://www.andymatuschak.org/xml-namespaces/sparkle"}
     root = ET.parse(appcast_path).getroot()
     matches = [
@@ -27,6 +31,10 @@ def main() -> int:
         raise SystemExit("appcast archive signature or length is missing")
     if matches[0].find("sparkle:releaseNotesLink", namespace) is None:
         raise SystemExit("appcast release notes link is missing")
+    if args.require_critical:
+        critical = matches[0].find("sparkle:criticalUpdate", namespace)
+        if critical is None or critical.get(f"{{{namespace['sparkle']}}}version"):
+            raise SystemExit("appcast entry must be critical for all previous versions")
 
     print(signature)
     return 0
