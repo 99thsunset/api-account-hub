@@ -8,7 +8,7 @@ const date = (value) => value == null ? '尚未执行' : new Date(typeof value =
   .toLocaleString('zh-CN', { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false });
 const statusText = { succeeded: '签到成功', alreadyCompleted: '今日已签到', needsLogin: '需要登录', needsVerification: '需要人工验证',
   needsGitHubCredentials: '需要 GitHub 登录', requiresRelogin: '需要重新登录', creditNotClaimed: '额度未确认', notEnabled: '站点未开放签到',
-  unsupported: '未识别签到方式', uncertain: '签到结果待确认', failed: '签到失败' };
+  balanceFull: '余额已满', unsupported: '未识别签到方式', uncertain: '签到结果待确认', failed: '签到失败' };
 let state = { providers: [], summary: {}, busy: {} };
 let route = 'dashboard';
 let dialogContext;
@@ -52,7 +52,53 @@ function find(ids) {
   return { provider, account, key };
 }
 
+function mandatoryUpdatePage(update) {
+  const version = e(update.availableVersion || '必需版本');
+  const installInstructions = update.installed
+    ? '下载完成后，选择重启并安装。'
+    : '下载 ZIP 后退出应用，替换原文件夹中的全部文件，再启动新版。';
+  const footer = update.installed
+    ? '安装程序会校验更新包。下载和安装需要连接 GitHub。'
+    : '便携版需要手动替换整个应用文件夹。更新完成后重新启动新版。';
+  const message = {
+    checking: `正在检查 Windows 版 ${e(update.currentVersion || state.version || '')} 是否需要更新。`,
+    available: `必须安装 Windows 版 ${version} 后才能继续使用。${installInstructions}`,
+    downloading: `正在下载 Windows 版 ${version} · ${update.progress ?? 0}%。`,
+    downloaded: `Windows 版 ${version} 已下载。${installInstructions}`,
+    installing: `正在启动 Windows 版 ${version} 安装程序。`,
+    error: `更新服务暂时不可用。${e(update.error || '请重试，或打开对应 Release 页面手动更新。')}`
+  }[update.phase] || `必须安装 Windows 版 ${version} 后才能继续使用。${installInstructions}`;
+  let actions = '';
+  if (update.phase === 'available') {
+    actions = update.installed
+      ? button('downloadUpdate', `下载并更新至 ${version}`, '', 'primary')
+      : button('openWindowsRelease', `下载便携版 ${version}`, '', 'primary');
+  } else if (update.phase === 'downloaded') {
+    actions = button('installUpdate', `重启并安装 ${version}`, '', 'primary');
+  } else if (update.phase === 'error') {
+    actions = button('checkForUpdates', '重试检查', '', 'primary')
+      + button('openWindowsRelease', '打开 Windows Release');
+  } else if (update.phase === 'downloading' && update.installed) {
+    actions = button('openWindowsRelease', '打开 Windows Release');
+  }
+  return `<section class="mandatory-update" role="alert" aria-live="assertive">
+    <h1>此版本必须更新</h1>
+    <p class="mandatory-update-version">当前版本 ${e(update.currentVersion || state.version || '')}${update.availableVersion ? ` · 必需版本 ${version}` : ''}</p>
+    <p>${message}</p>
+    ${update.phase === 'downloading' ? `<progress max="100" value="${update.progress ?? 0}" aria-label="更新下载进度"></progress>` : ''}
+    <div class="actions">${actions}</div>
+    <p class="helper">${footer}</p>
+  </section>`;
+}
+
 function render() {
+  const update = state.update || {};
+  document.body.classList.toggle('update-required', update.mandatory === true);
+  if (update.mandatory === true) {
+    $('#main').innerHTML = mandatoryUpdatePage(update);
+    $('#main').scrollTop = 0;
+    return;
+  }
   const active = document.activeElement;
   const focus = active?.dataset.focus;
   const selection = active?.selectionStart;
@@ -64,7 +110,6 @@ function render() {
     || `<p class="sidebar-empty">${query ? '没有匹配的中转站' : '添加中转站，开始整理账号与密钥。'}</p>`;
   $('#dashboardNav').classList.toggle('active', route === 'dashboard');
   $('#settingsNav').classList.toggle('active', route === 'settings');
-  const update = state.update || {};
   const updateLabel = update.phase === 'available' ? '发现新版本'
     : update.phase === 'checking' ? '正在检查更新…'
       : update.phase === 'error' ? '重试检查更新' : '检查更新';
@@ -160,11 +205,11 @@ function settings() {
       ? button('openWindowsRelease', `下载便携版 ${e(update.availableVersion)}`, '', 'primary')
       : button('checkForUpdates', update.phase === 'checking' ? '正在检查…' : '检查更新', '', '', ['checking', 'downloading', 'installing'].includes(update.phase));
   return header('数据与设置', '备份、迁移和本机运行设置。')
-    + `<section class="settings-section"><h2>软件更新</h2><p>当前版本 ${e(update.currentVersion || state.version || '0.1.1')} · ${updateStatus}</p>${updateActions}<p class="helper">应用会在启动后及每 12 小时自动检查，电脑唤醒后也会补查。安装版可下载并确认安装；便携版会打开对应 Release 页面下载 ZIP。需要网络连接 GitHub。</p></section>`
+    + `<section class="settings-section"><h2>软件更新</h2><p>当前版本 ${e(update.currentVersion || state.version || '0.1.2')} · ${updateStatus}</p>${updateActions}<p class="helper">应用会在启动时立即检查、每 12 小时复查，并在电脑唤醒后补查。发现新版后必须完成更新才能继续使用；便携版需替换整个应用文件夹。需要网络连接 GitHub。</p></section>`
     + `<section class="settings-section"><h2>加密备份与恢复</h2><p>备份包含全部站点、账号、API Key 和登录凭据，使用独立密码加密。Windows 与 macOS 版本可以互相恢复加密备份。网页登录会话需要重新登录。</p><div class="actions">${button('backup', icon('shield') + '创建加密备份')}${button('restore', '恢复加密备份', '', '', busy())}</div></section>
     <section class="settings-section"><h2>导出资料</h2><p>导出全部信息为 JSON，包含登录密码、GitHub 密码、TOTP 密钥和 API Key 的明文值。用于迁移或自行处理，请将文件保存在可信位置。</p>${button('exportAll', '导出全部信息')}</section>
     <section class="settings-section"><h2>启动与自动签到</h2><p>开启账号的每日签到后，应用会在运行期间检查到期任务。电脑休眠或应用退出时暂停，重新启动或唤醒后补执行当天任务。</p><label class="check-label"><input type="checkbox" id="launchAtLogin"${state.launchAtLogin ? ' checked' : ''}${state.platform !== 'win32' ? ' disabled' : ''}><span>登录 Windows 时启动<span class="helper">便携版请将应用文件夹保存在固定位置。</span></span></label></section>
-    <section class="settings-section"><h2>本地数据</h2><p>Windows 使用当前用户的系统凭据保护机制加密本地资料。请使用加密备份在其他电脑或用户之间迁移。</p><code>${e(state.dataDirectory || '')}</code><p class="helper">API 账号聚合 ${e(state.version || '0.1.1')} · Windows 64 位</p></section>`;
+    <section class="settings-section"><h2>本地数据</h2><p>Windows 使用当前用户的系统凭据保护机制加密本地资料。请使用加密备份在其他电脑或用户之间迁移。</p><code>${e(state.dataDirectory || '')}</code><p class="helper">API 账号聚合 ${e(state.version || '0.1.2')} · Windows 64 位</p></section>`;
 }
 
 function updateBanner() {

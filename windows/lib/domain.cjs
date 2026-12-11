@@ -7,7 +7,7 @@ const uuid = () => randomUUID().toUpperCase();
 const toDate = (value) => typeof value === 'number' ? new Date(value * 1000 + APPLE_EPOCH) : new Date(value);
 const sameDay = (value, date = new Date()) => value != null && toDate(value).toDateString() === date.toDateString();
 const statuses = new Set(['succeeded', 'alreadyCompleted', 'needsLogin', 'needsVerification', 'needsGitHubCredentials',
-  'requiresRelogin', 'creditNotClaimed', 'notEnabled', 'unsupported', 'uncertain', 'failed']);
+  'requiresRelogin', 'creditNotClaimed', 'notEnabled', 'balanceFull', 'unsupported', 'uncertain', 'failed']);
 
 function text(value, label, max = 500, optional = false) {
   if (optional && (value == null || value === '')) return '';

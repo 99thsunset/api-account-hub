@@ -73,6 +73,14 @@ test('加密备份可往返；错误密码、篡改认证数据和异常迭代�
   await assert.rejects(backup.encrypt(source, 'short'), /至少需要/);
 });
 
+test('每日领取余额已满状态可持久化，且不记为今日领取完成', () => {
+  const source = fixture();
+  source.providers[0].accounts[0].checkInRecord = { attemptedAt: d.now(), status: 'balanceFull' };
+  const record = d.normalizeSnapshot(source).providers[0].accounts[0].checkInRecord;
+  assert.equal(record.status, 'balanceFull');
+  assert.equal(d.sameDay(record.completedAt), false);
+});
+
 test('本地资料加密、查询不返回明文、删除账号会删除关联凭据', (t) => {
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'iapi-store-test-'));
   t.after(() => fs.rmSync(directory, { recursive: true, force: true }));

@@ -26,6 +26,8 @@ function harness(routes = {}, elements = {}, origin = 'https://portal.example') 
         addEventListener() {}
     }
     const window = {
+        localStorage: { getItem: (key) => elements.localStorage?.[key] ?? null },
+        sessionStorage: { getItem: (key) => elements.sessionStorage?.[key] ?? null },
         fetch: async (input, init = {}) => {
             const url = new URL(String(input), location.href);
             const method = init.method || 'GET';
@@ -92,6 +94,217 @@ test('New API checks status before a single POST and refreshes balance', async (
     assert.equal(result.balanceValue, '2500');
     assert.equal(calls.filter((call) => call.method === 'POST').length, 1);
     assert.equal(calls[0].path, '/api/user/checkin');
+});
+
+const openMindsOrigin = 'https://openminds.one';
+const openMindsStatus = (overrides = {}) => ({
+    status: 200, body: { enabled: true, claimed_today: false, available: 12.5, balance: 7.5, target_usd: 20, ...overrides }
+});
+
+test('OpenMinds uses its independent daily-claim contract, confirms once and returns the actual USD balance', async () => {
+    let reads = 0;
+    const { api, calls } = harness({
+        'GET /claim/api/status': () => ++reads === 1 ? openMindsStatus()
+            : openMindsStatus({ claimed_today: true, available: 0, balance: 20 }),
+        'POST /claim/api/daily': { status: 200, body: { amount: 12.5 } }
+    }, { localStorage: { auth_token: 'synthetic-openminds-session' } }, openMindsOrigin);
+    const result = await api.background('/dashboard');
+    assert.equal(result.status, 'succeeded');
+    assert.equal(result.balanceValue, '20');
+    assert.equal(result.balanceUnit, 'USD');
+    assert.deepEqual(calls.map(({ path, method }) => `${method} ${path}`), [
+        'GET /claim/api/status', 'POST /claim/api/daily', 'GET /claim/api/status'
+    ]);
+    for (const call of calls) {
+        assert.equal(call.headers.authorization, 'Bearer synthetic-openminds-session');
+        assert.equal(call.search, '');
+        assert.equal(call.credentials, 'include');
+        assert.equal(call.redirect, 'error');
+    }
+    assert.equal(JSON.stringify(result).includes('synthetic-openminds-session'), false);
+});
+
+test('OpenMinds falls back to captured authorization when browser storage is unavailable', async () => {
+    const { api, window, calls } = harness({
+        'GET /api/v1/auth/me': { status: 200, body: { code: 0, data: {} } },
+        'GET /claim/api/status': openMindsStatus({ claimed_today: true })
+    }, {}, openMindsOrigin);
+    await window.fetch('/api/v1/auth/me', { headers: { Authorization: 'Bearer synthetic-captured-session' } });
+    window.localStorage.getItem = () => { throw new Error('Storage must not be accessed'); };
+    const result = await api.background('');
+    assert.equal(result.status, 'alreadyCompleted');
+    assert.equal(calls.at(-1).headers.authorization, 'Bearer synthetic-captured-session');
+    assert.equal(JSON.stringify(result).includes('synthetic-captured-session'), false);
+});
+
+test('OpenMinds prefers its current browser token over a captured older authorization header', async () => {
+    const { api, window, calls } = harness({
+        'GET /api/v1/auth/me': { status: 200, body: { code: 0, data: {} } },
+        'GET /claim/api/status': openMindsStatus({ claimed_today: true })
+    }, { localStorage: { auth_token: 'synthetic-current-session' } }, openMindsOrigin);
+    await window.fetch('/api/v1/auth/me', { headers: { Authorization: 'Bearer synthetic-old-session' } });
+    const result = await api.background('');
+    assert.equal(result.status, 'alreadyCompleted');
+    assert.equal(calls.at(-1).headers.authorization, 'Bearer synthetic-current-session');
+    assert.equal(JSON.stringify(result).includes('synthetic-current-session'), false);
+});
+
+test('OpenMinds claim page reuses its session token without exposing it in a URL or result', async () => {
+    const { api, location, calls } = harness({
+        'GET /claim/api/status': openMindsStatus({ claimed_today: true })
+    }, { sessionStorage: { gy_tok: 'synthetic-claim-session' } }, openMindsOrigin);
+    location.pathname = '/claim/';
+    location.href = `${openMindsOrigin}/claim/`;
+    const result = await api.page('', true);
+    assert.equal(result.status, 'alreadyCompleted');
+    assert.equal(calls[0].headers.authorization, 'Bearer synthetic-claim-session');
+    assert.equal(calls[0].search, '');
+    assert.equal(JSON.stringify(result).includes('synthetic-claim-session'), false);
+});
+
+test('OpenMinds disabled, claimed and full-balance states never submit', async () => {
+    for (const [overrides, expected] of [
+        [{ enabled: false }, 'notEnabled'],
+        [{ claimed_today: true }, 'alreadyCompleted'],
+        [{ available: 0 }, 'balanceFull'],
+        [{ available: '0.009' }, 'balanceFull']
+    ]) {
+        const { api, calls } = harness({ 'GET /claim/api/status': openMindsStatus(overrides) }, {}, openMindsOrigin);
+        assert.equal((await api.background('')).status, expected);
+        assert.equal(calls.length, 1);
+        assert.equal(calls.some((call) => call.method === 'POST'), false);
+    }
+});
+
+test('OpenMinds rejects authentication errors, malformed states and non-2xx responses before a claim', async () => {
+    for (const [response, expected] of [
+        [{ status: 401, body: { error: '请先登录' } }, 'needsLogin'],
+        [{ status: 403, body: { error: '请完成人机验证' } }, 'needsVerification'],
+        [{ status: 404 }, 'unsupported'],
+        [{ ...openMindsStatus(), status: 503 }, 'failed'],
+        [openMindsStatus({ error: 'fixture business error' }), 'failed'],
+        [openMindsStatus({ enabled: 'true' }), 'failed'],
+        [openMindsStatus({ claimed_today: 'false' }), 'failed'],
+        [openMindsStatus({ available: null }), 'failed'],
+        [openMindsStatus({ available: '' }), 'failed'],
+        [openMindsStatus({ available: 'NaN' }), 'failed']
+    ]) {
+        const { api, calls } = harness({ 'GET /claim/api/status': response }, {}, openMindsOrigin);
+        const result = await api.background('');
+        assert.equal(result.status, expected);
+        assert.notEqual(result.allowPageFallback, true);
+        assert.equal(calls.length, 1);
+        assert.equal(calls.some((call) => call.method === 'POST'), false);
+    }
+});
+
+test('OpenMinds does not treat a claimed amount alone as proof of success or replay an uncertain claim', async () => {
+    for (const submission of [
+        { status: 200, body: { amount: 12.5 } },
+        { status: 200, body: { amount: 0 } },
+        { status: 200, body: { error: 'fixture rejected' } },
+        new Error('fixture timeout')
+    ]) {
+        const { api, calls } = harness({
+            'GET /claim/api/status': openMindsStatus(),
+            'POST /claim/api/daily': submission
+        }, {}, openMindsOrigin);
+        const result = await api.background('');
+        assert.equal(result.status, 'uncertain');
+        assert.notEqual(result.allowPageFallback, true);
+        assert.equal(result.balanceValue, undefined);
+        assert.equal(calls.filter((call) => call.method === 'POST').length, 1);
+        assert.equal(calls.filter((call) => call.method === 'GET').length, 2);
+    }
+});
+
+test('OpenMinds confirms an interrupted claim using status without a second POST', async () => {
+    let reads = 0;
+    const { api, calls } = harness({
+        'GET /claim/api/status': () => openMindsStatus({ claimed_today: ++reads > 1, balance: '20' }),
+        'POST /claim/api/daily': new Error('fixture timeout after submission')
+    }, {}, openMindsOrigin);
+    const result = await api.background('');
+    assert.equal(result.status, 'alreadyCompleted');
+    assert.equal(result.balanceValue, '20');
+    assert.equal(calls.filter((call) => call.method === 'POST').length, 1);
+});
+
+test('OpenMinds requires a valid confirmation even after a successful amount response', async () => {
+    for (const confirmed of [
+        { status: 401, body: { error: '请先登录' } },
+        { status: 200, body: {} },
+        { ...openMindsStatus({ claimed_today: true }), status: 500 }
+    ]) {
+        let reads = 0;
+        const { api, calls } = harness({
+            'GET /claim/api/status': () => ++reads === 1 ? openMindsStatus() : confirmed,
+            'POST /claim/api/daily': { status: 200, body: { amount: 12.5 } }
+        }, {}, openMindsOrigin);
+        assert.equal((await api.background('')).status, 'uncertain');
+        assert.equal(calls.filter((call) => call.method === 'POST').length, 1);
+    }
+});
+
+test('OpenMinds never submits while verification is pending, cancelled, or on another origin', async () => {
+    const verified = harness({ 'GET /claim/api/status': openMindsStatus() }, { captcha: [control('captcha')] }, openMindsOrigin);
+    assert.equal((await verified.api.background('')).status, 'needsVerification');
+    assert.equal(verified.calls.some((call) => call.method === 'POST'), false);
+    const cancelled = harness({ 'GET /claim/api/status': openMindsStatus() }, {}, openMindsOrigin);
+    cancelled.api.cancel();
+    assert.equal((await cancelled.api.background('')).status, 'uncertain');
+    assert.equal(cancelled.calls.length, 0);
+    const changed = harness({}, {}, openMindsOrigin);
+    changed.location.origin = 'https://other.example';
+    assert.equal((await changed.api.background('')).status, 'needsLogin');
+    assert.equal(changed.calls.length, 0);
+});
+
+test('OpenMinds-specific tokens and endpoints are never used for an unrelated origin', async () => {
+    for (const origin of ['https://portal.example', 'https://openminds.one.other.example', 'http://openminds.one']) {
+        const { api, window, calls } = harness({}, {}, origin);
+        window.localStorage.getItem = () => { throw new Error('Storage must not be accessed'); };
+        assert.equal((await api.background('')).status, 'unsupported');
+        assert.equal(calls.some((call) => call.path.startsWith('/claim/')), false);
+        assert.equal(calls.some((call) => call.method === 'POST'), false);
+    }
+});
+
+test('OpenMinds page mode navigates to the official claim page without credentials in the URL', async () => {
+    const { api, calls } = harness({}, {}, openMindsOrigin);
+    assert.equal((await api.page('', true)).path, `${openMindsOrigin}/claim/`);
+    assert.equal((await api.page('', false)).status, 'unsupported');
+    assert.equal(calls.length, 0);
+});
+
+test('OpenMinds page mode clicks only the daily button and confirms the claim via status', async () => {
+    let clicks = 0;
+    const button = control('领取', () => { clicks++; });
+    button.id = 'b1';
+    let reads = 0;
+    const { api, location, calls } = harness({
+        'GET /claim/api/status': () => openMindsStatus({ claimed_today: clicks > 0 && ++reads > 1, balance: 20 })
+    }, { '#b1': [button] }, openMindsOrigin);
+    location.pathname = '/claim/';
+    assert.equal((await api.page('', true)).status, 'succeeded');
+    assert.equal(clicks, 1);
+    assert.equal(calls.every((call) => call.path === '/claim/api/status' && call.method === 'GET'), true);
+});
+
+test('OpenMinds page mode rejects invitation rewards and cannot infer success from stale notices', async () => {
+    let clicks = 0;
+    const reward = control('领取邀请奖励', () => { clicks++; });
+    reward.id = 'b2';
+    const invalid = harness({ 'GET /claim/api/status': openMindsStatus() }, { '#b2': [reward] }, openMindsOrigin);
+    invalid.location.pathname = '/claim/';
+    assert.equal((await invalid.api.page('#b2', true)).status, 'unsupported');
+    assert.equal(clicks, 0);
+    const button = control('领取', () => { clicks++; });
+    button.id = 'b1';
+    const stale = harness({ 'GET /claim/api/status': openMindsStatus() }, { '#b1': [button], notices: [control('已到账 $12.50')] }, openMindsOrigin);
+    stale.location.pathname = '/claim/';
+    assert.equal((await stale.api.page('', true)).status, 'uncertain');
+    assert.equal(clicks, 1);
 });
 
 test('Xingchi uses its Sub2API-branch contract and captured web-session authorization', async () => {

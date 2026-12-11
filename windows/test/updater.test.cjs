@@ -9,6 +9,7 @@ const {
   WindowsUpdater,
   compareVersions,
   fetchReleases,
+  isUpdateActionAllowed,
   isNsisInstalled,
   releasePageURL,
   releaseVersion,
@@ -31,12 +32,12 @@ function makeRelease(version, overrides = {}) {
   };
 }
 
-function updaterDouble() {
+function updaterDouble(updateVersion = '0.2.0') {
   const events = new EventEmitter();
   const calls = { feeds: [], checks: 0, downloads: 0, installs: [] };
   Object.assign(events, {
     setFeedURL: (feed) => calls.feeds.push(feed),
-    checkForUpdates: async () => { calls.checks++; return { isUpdateAvailable: true, updateInfo: { version: '0.2.0' } }; },
+    checkForUpdates: async () => { calls.checks++; return { isUpdateAvailable: true, updateInfo: { version: updateVersion } }; },
     downloadUpdate: async () => { calls.downloads++; },
     quitAndInstall: (...args) => calls.installs.push(args)
   });
@@ -174,6 +175,54 @@ test('安装版检查只设定经过验证的 Windows feed，并可在网络错�
   assert.equal(calls.checks, 1);
 });
 
+test('强制更新在启动检查期间锁定功能，并区分安装版与便携版', async () => {
+  for (const installed of [true, false]) {
+    const { autoUpdater } = updaterDouble('0.1.2');
+    const updater = new WindowsUpdater({ currentVersion: '0.1.1', installed, mandatoryUpdates: true, autoUpdater,
+      fetcher: async () => response(200, JSON.stringify([makeRelease('0.1.2')])) });
+    assert.equal(updater.snapshot().phase, 'checking');
+    assert.equal(updater.snapshot().mandatory, true);
+    assert.equal(isUpdateActionAllowed('getState', updater.snapshot()), true);
+    assert.equal(isUpdateActionAllowed('checkForUpdates', updater.snapshot()), true);
+    assert.equal(isUpdateActionAllowed('sync', updater.snapshot()), false);
+
+    const result = await updater.check();
+    assert.equal(result.phase, 'available');
+    assert.equal(result.availableVersion, '0.1.2');
+    assert.equal(result.mandatory, true);
+    assert.equal(isUpdateActionAllowed('downloadUpdate', result), true);
+    assert.equal(isUpdateActionAllowed('openWindowsRelease', result), true);
+  }
+  assert.equal(isUpdateActionAllowed('sync', { mandatory: false }), true);
+
+  const current = new WindowsUpdater({ currentVersion: '0.1.2', installed: false, mandatoryUpdates: true,
+    autoUpdater: updaterDouble().autoUpdater, fetcher: async () => response(200, JSON.stringify([makeRelease('0.1.2')])) });
+  assert.equal(current.snapshot().mandatory, true);
+  const currentState = await current.check();
+  assert.equal(currentState.phase, 'current');
+  assert.equal(currentState.mandatory, false);
+});
+
+test('强制更新检查首次离线时放行，已确认必需版本后网络错误继续锁定', async () => {
+  const { autoUpdater } = updaterDouble();
+  let available = true;
+  const updater = new WindowsUpdater({ currentVersion: '0.1.1', installed: false, mandatoryUpdates: true, autoUpdater,
+    fetcher: async () => available ? response(200, JSON.stringify([makeRelease('0.1.2')])) : response(503, '') });
+  assert.equal((await updater.check()).mandatory, true);
+  available = false;
+  const failed = await updater.check({ manual: true });
+  assert.equal(failed.phase, 'error');
+  assert.equal(failed.mandatory, true);
+  assert.equal(isUpdateActionAllowed('restore', failed), false);
+
+  const firstCheckFailed = new WindowsUpdater({ currentVersion: '0.1.1', installed: false, mandatoryUpdates: true,
+    autoUpdater: updaterDouble().autoUpdater, fetcher: async () => response(503, '') });
+  const offline = await firstCheckFailed.check();
+  assert.equal(offline.phase, 'error');
+  assert.equal(offline.mandatory, false);
+  assert.equal(isUpdateActionAllowed('restore', offline), true);
+});
+
 test('更新下载展示进度，下载完成后只在用户确认时重启安装', async () => {
   const { autoUpdater, calls } = updaterDouble();
   const updater = new WindowsUpdater({ currentVersion: '0.1.0', installed: true, autoUpdater,
@@ -202,13 +251,15 @@ test('更新下载展示进度，下载完成后只在用户确认时重启安�
 
 test('下载失败保留可见错误，检查更新时可重新发现并下载', async () => {
   const { autoUpdater } = updaterDouble();
-  const updater = new WindowsUpdater({ currentVersion: '0.1.0', installed: true, autoUpdater,
+  const updater = new WindowsUpdater({ currentVersion: '0.1.0', installed: true, mandatoryUpdates: true, autoUpdater,
     fetcher: async () => response(200, JSON.stringify([makeRelease('0.2.0')])) });
   await updater.check();
   autoUpdater.downloadUpdate = () => { throw new Error('download failed'); };
 
   await assert.rejects(updater.download(), /download failed/);
   assert.equal(updater.snapshot().phase, 'error');
+  assert.equal(updater.snapshot().mandatory, true);
+  assert.equal(isUpdateActionAllowed('restore', updater.snapshot()), false);
   assert.equal(updater.snapshot().error, 'download failed');
   assert.equal((await updater.check()).phase, 'available');
 });

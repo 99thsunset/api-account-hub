@@ -2,9 +2,9 @@
 
 一个本地 macOS 桌面工具，用来整理 API 中转站、多个登录账号及其 API Key。
 
-Windows 10 / 11 64 位版本位于 [`windows/`](windows/README.md)，使用独立的 Electron 应用，支持多站点、多账号、多 Key、网页登录同步、签到和加密备份迁移。构建便携版使用 `cd windows && npm ci && npm run build:win`，产物为 `windows/dist/APIAccountHub-0.1.1-windows-x64.zip`；解压全部文件后运行 `APIAccountHub.exe`。两个平台可通过 `.iapibackup` 加密备份交换资料，网页登录会话需要重新登录。
+Windows 10 / 11 64 位版本位于 [`windows/`](windows/README.md)，使用独立的 Electron 应用，支持多站点、多账号、多 Key、网页登录同步、签到和加密备份迁移。构建便携版使用 `cd windows && npm ci && npm run build:win`，产物为 `windows/dist/APIAccountHub-0.1.2-windows-x64.zip`；解压全部文件后运行 `APIAccountHub.exe`。两个平台可通过 `.iapibackup` 加密备份交换资料，网页登录会话需要重新登录。
 
-Windows 下载：[安装包](https://github.com/99thsunset/api-account-hub/releases/download/windows-v0.1.1/APIAccountHub-0.1.1-windows-x64-setup.exe) · [便携 ZIP](https://github.com/99thsunset/api-account-hub/releases/download/windows-v0.1.1/APIAccountHub-0.1.1-windows-x64.zip) · [版本说明](https://github.com/99thsunset/api-account-hub/releases/tag/windows-v0.1.1)。Windows 版会在启动后及每 12 小时检查更新，侧栏也可手动检查；便携版提示后需下载并替换 ZIP 文件夹，安装版下载后可确认重启安装。v0.1.0 安装版需手动安装 v0.1.1 一次。Windows 使用独立版本标签，macOS 在线更新继续使用带签名 appcast 的 macOS Release。
+Windows 下载：[安装包](https://github.com/99thsunset/api-account-hub/releases/download/windows-v0.1.2/APIAccountHub-0.1.2-windows-x64-setup.exe) · [便携 ZIP](https://github.com/99thsunset/api-account-hub/releases/download/windows-v0.1.2/APIAccountHub-0.1.2-windows-x64.zip) · [版本说明](https://github.com/99thsunset/api-account-hub/releases/tag/windows-v0.1.2)。从 v0.1.2 开始，启动时立即检查更新；发现较新版本后会锁定应用，直到安装版完成安装或便携版替换整个文件夹。首次检查遇到 GitHub 网络故障时仍可使用并重试。v0.1.1 及更早版本尚无强制门禁，首次升级仍需通过旧版更新提示安装 v0.1.2。Windows 使用独立版本标签，macOS 在线更新继续使用带签名 appcast 的 macOS Release。
 
 ## 运行
 
@@ -45,7 +45,7 @@ Sparkle 私钥保存在该仓库的 Actions Secret `SPARKLE_EDDSA_PRIVATE_KEY` �
 - 每个账号可在独立的应用内浏览器会话登录服务商官网，账号之间的 Cookie 与站点存储相互隔离。
 - 为每个账号添加多个具名 API Key，支持编辑、启用、停用、复制和删除。
 - 账号列表以紧凑卡片呈现，可展开查看登录资料、API Key、余额和模型目录，并可直接网页登录或添加 Key。
-- 每个账号可立即签到或开启每日自动签到，支持自动选择、网页点击和后台接口三种方式，卡片与详情中显示签到结果。已知接口适配 New API、星驰 API、Sub2API Pro 和 APIfuli。AgentRouter 可按账号启用自动 GitHub 重新登录，先退出 AgentRouter，再通过站点登录页进入 GitHub OAuth；可选保存 GitHub TOTP Base32 密钥以自动填写 Google Authenticator 验证码。遇到额外验证或授权确认时会暂停并提示手动完成。每日自动签到默认关闭，开启后默认每天 09:00 按系统时区执行，时间可修改。
+- 每个账号可立即签到或开启每日自动签到，支持自动选择、网页点击和后台接口三种方式，卡片与详情中显示签到结果。已知接口适配 New API、星驰 API、Sub2API Pro、APIfuli 和 OpenMinds。AgentRouter 可按账号启用自动 GitHub 重新登录，先退出 AgentRouter，再通过站点登录页进入 GitHub OAuth；可选保存 GitHub TOTP Base32 密钥以自动填写 Google Authenticator 验证码。遇到额外验证或授权确认时会暂停并提示手动完成。每日自动签到默认关闭，开启后默认每天 09:00 按系统时区执行，时间可修改。
 - 签到状态会区分站点未开放、接口未识别、登录失效、需要人工验证和结果待确认。网页登录同步后会显示检测到的 New API / One API 或 Sub2API 接口特征，以及成功读取的 Key、余额和站点模型能力；特征识别不代表所有平台部署均使用相同接口。
 - 工作台和站点账号区提供“批量签到”，可勾选跨站点或当前站点的账号，按顺序执行、查看逐项结果并中途停止。已完成今日签到的账号会自动跳过。
 - 从详情页打开服务商官网，复制账号、登录密码、API 地址或 API Key。
@@ -87,6 +87,7 @@ Sparkle 私钥保存在该仓库的 Actions Secret `SPARKLE_EDDSA_PRIVATE_KEY` �
 - 自动选择会先查询已知的 New API、星驰 API、Sub2API Pro 或 APIfuli 签到状态接口，确认功能启用且当天未签到后提交一次。APIfuli 使用 `/api/v1/redeem/checkin`，通过 `checked_in` 状态确认签到结果。星驰 API 使用 Sub2API 分支协议 `/api/v1/user/checkin`，需在网页登录以建立 Bearer 会话，API Key 不能用于该管理接口。接口不适配时尝试网页操作。
 - 标准 Sub2API 官方版本没有统一的签到接口。基于它的中转站可能自定义签到路径和返回字段，应用只会自动调用已识别的协议，其他站点可用网页点击方式或配置按钮选择器。状态会区分“站点未开放签到”和“未识别签到方式”。
 - AgentRouter 通过重新登录发放额度。签到会调用站点注销接口并启动 GitHub OAuth，优先复用该账号内置浏览器的 GitHub 会话。账号资料中的开关控制是否自动填写已保存的 GitHub 用户名、密码和可选 TOTP 密钥。需要密码但未启用自动填写，或遇到 CAPTCHA、其他安全验证时，请在该账号的网页登录窗口完成操作。应用不会绕过 CAPTCHA。回调未确认当日额度时会显示“额度未确认”，不会标记为签到成功。
+- OpenMinds 公益站（`openminds.one`）使用独立的每日领取规则：先以 `GET /claim/api/status` 读取 `enabled`、`claimed_today`、`available`，确认可领后仅提交一次 `POST /claim/api/daily`，再回查当日已领状态并更新 USD 余额。自动选择、后台接口和网页点击均支持；网页点击仅操作 `/claim/` 的每日领取按钮，不领取邀请奖励。复用该账号浏览器的登录会话，适配脚本不会将登录凭据返回应用或写入导航地址。每日额度按站点规则在北京时间 0 点刷新、补足而不累积，金额从接口读取。余额已满时单独提示，不记作今日已领；使用额度后可手动重试。提交超时只回查，不重放请求、不回退网页重复点击。2026-12-12 已核实公开领取页脚本、未登录状态接口的 HTTP 401，以及应用内已登录账号的领取页（当日已领取）；新增规则发起领取后的真实到账尚未验证。
 - 网页点击会查找官网中明确的签到按钮与入口，并检查点击后的已签到状态。特殊站点可填写官网内的相对页面路径和按钮 CSS 选择器。
 - 后台接口通过账号的隐藏浏览器会话执行同源请求。页面已发出的有效管理请求中，认证与 CSRF 请求头只在该 WebView 内存中复用，不传回应用或写入元数据。
 - 应用运行期间每分钟检查到期账号。关闭应用或电脑休眠期间会暂停，错过时间会在下次启动或唤醒后补执行当天任务。同一账号同一天只自动尝试一次，成功、失败及结果待确认状态都会持久化，手动签到可用于处理登录或验证后重试。可在 macOS“设置”中启用登录时启动应用，是否按时运行仍取决于 Mac 已登录、应用未退出且设备未休眠。

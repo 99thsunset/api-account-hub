@@ -46,6 +46,8 @@ final class AccountCheckInTests: XCTestCase {
         XCTAssertTrue(AccountCheckInStatus.requiresRelogin.guidance.contains("GitHub"))
         XCTAssertEqual(AccountCheckInStatus.creditNotClaimed.title, "额度未确认")
         XCTAssertFalse(AccountCheckInStatus.creditNotClaimed.isSuccessful)
+        XCTAssertEqual(AccountCheckInStatus.balanceFull.title, "余额已满")
+        XCTAssertFalse(AccountCheckInStatus.balanceFull.isSuccessful)
         XCTAssertEqual(AccountCheckInStatus.notEnabled.title, "站点未开放签到")
         XCTAssertEqual(AccountCheckInStatus.notEnabled.guidance, "该站点已识别签到接口，但当前没有开放签到活动。")
         XCTAssertEqual(AccountCheckInStatus.unsupported.title, "未识别签到方式")
@@ -102,6 +104,34 @@ final class AccountCheckInTests: XCTestCase {
     }
 
     @MainActor
+    func testFullDailyBalanceDoesNotMarkClaimedAndAllowsManualRetry() async throws {
+        let service = TestCheckInService(status: .balanceFull)
+        let store = AccountStore(
+            metadataStore: CheckInMetadataStore(), secretVault: CheckInSecretVault(), checkInService: service
+        )
+        let providerID = try store.addProvider(
+            name: "OpenMinds", baseURL: "https://openminds.one/v1", websiteURL: "https://openminds.one"
+        )
+        let accountID = try store.addAccount(providerID: providerID, name: "账号", loginUsername: nil, loginPassword: nil)
+
+        let first = try await store.checkIn(providerID: providerID, accountID: accountID)
+        XCTAssertEqual(first.status, .balanceFull)
+        let account = try XCTUnwrap(store.providers.first?.accounts.first)
+        XCTAssertNil(account.checkInRecord?.completedAt)
+        XCTAssertFalse(account.checkInRecord?.completedToday() == true)
+        let restored = try JSONDecoder().decode(ProviderAccount.self, from: JSONEncoder().encode(account))
+        XCTAssertEqual(restored.checkInRecord?.status, .balanceFull)
+
+        service.status = .succeeded
+        service.balance = SyncedBalance(value: "20", unit: "USD")
+        let second = try await store.checkIn(providerID: providerID, accountID: accountID)
+        XCTAssertEqual(second.status, .succeeded)
+        XCTAssertEqual(service.calls, 2)
+        XCTAssertEqual(store.providers.first?.accounts.first?.balance, "20")
+        XCTAssertTrue(store.providers.first?.accounts.first?.checkInRecord?.completedToday() == true)
+    }
+
+    @MainActor
     func testFailedPersistencePreventsNetworkAction() async throws {
         let metadata = CheckInMetadataStore()
         let service = TestCheckInService(status: .succeeded)
@@ -140,7 +170,7 @@ final class AccountCheckInTests: XCTestCase {
 private final class TestCheckInService: PortalCheckInPerforming {
     var calls = 0
     var lastGitHubCredentials: AgentRouterGitHubCredentials?
-    let status: AccountCheckInStatus
+    var status: AccountCheckInStatus
     var balance: SyncedBalance?
     init(status: AccountCheckInStatus) { self.status = status }
     func perform(

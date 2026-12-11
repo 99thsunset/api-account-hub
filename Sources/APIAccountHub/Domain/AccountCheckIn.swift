@@ -57,6 +57,7 @@ enum AccountCheckInStatus: String, Codable, Sendable {
     case requiresRelogin
     case creditNotClaimed
     case notEnabled
+    case balanceFull
     case unsupported
     case uncertain
     case failed
@@ -73,6 +74,7 @@ enum AccountCheckInStatus: String, Codable, Sendable {
         case .requiresRelogin: "需要重新登录领取额度"
         case .creditNotClaimed: "额度未确认"
         case .notEnabled: "站点未开放签到"
+        case .balanceFull: "余额已满"
         case .unsupported: "未识别签到方式"
         case .uncertain: "签到结果待确认"
         case .failed: "签到失败"
@@ -88,6 +90,7 @@ enum AccountCheckInStatus: String, Codable, Sendable {
         case .requiresRelogin: "AgentRouter 会在签到时退出站点并启动 GitHub 重新登录。遇到登录或验证页面时，请在此账号的网页登录中完成操作。"
         case .creditNotClaimed: "GitHub 登录已完成，但 AgentRouter 尚未确认今日额度。请核对该账号的额度与站点状态后再试。"
         case .notEnabled: "该站点已识别签到接口，但当前没有开放签到活动。"
+        case .balanceFull: "当前余额已达到站点每日补足额度，暂时无需领取。使用部分额度后可手动重试签到。"
         case .unsupported: "没有识别到兼容的签到接口或页面按钮。可在签到设置中指定签到页面和按钮选择器。"
         case .uncertain: "提交后的结果尚未确认，请先在官网核对今日签到状态。"
         case .failed: "未能完成签到，请检查网络和官网状态后手动重试。"

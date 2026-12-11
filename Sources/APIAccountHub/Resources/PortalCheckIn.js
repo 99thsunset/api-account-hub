@@ -3,6 +3,7 @@ function installPortalCheckIn(expectedOrigin) {
     const portalHost = new URL(expectedOrigin).hostname.toLowerCase();
     const loginTriggeredCheckIn = ['agentrouter.org', 'ps.air-outer.com']
         .some((host) => portalHost === host || portalHost.endsWith(`.${host}`));
+    const openMindsPortal = expectedOrigin === 'https://openminds.one';
 
     // Session headers stay inside this account's WebView and are never sent to Swift.
     const sessionHeaders = {};
@@ -115,17 +116,34 @@ function installPortalCheckIn(expectedOrigin) {
     };
     const request = async (path, method = 'GET') => {
         const url = sameOrigin(path);
+        const openMindsRequest = openMindsPortal && url && (
+            method === 'GET' && url.pathname === '/claim/api/status'
+            || method === 'POST' && url.pathname === '/claim/api/daily'
+        );
         if (cancelled || location.origin !== expectedOrigin || !url
-            || !/(?:\/api\/user\/(?:checkin|self)|\/api\/status|\/api\/v1\/(?:user\/checkin|redeem\/checkin(?:\/status)?))$/.test(url.pathname)) {
+            || (!openMindsRequest && !/(?:\/api\/user\/(?:checkin|self)|\/api\/status|\/api\/v1\/(?:user\/checkin|redeem\/checkin(?:\/status)?))$/.test(url.pathname))) {
             return { status: 0, body: null };
         }
         const controller = new AbortController();
         controllers.add(controller);
         const timer = setTimeout(() => controller.abort(), 15000);
         try {
+            const headers = { ...sessionHeaders, Accept: 'application/json' };
+            if (openMindsRequest) {
+                // The official /claim/ page uses these browser-local session keys.
+                // Prefer the current browser token; never return it or put it in a URL.
+                let token;
+                try {
+                    token = (location.pathname.startsWith('/claim/') && window.sessionStorage?.getItem('gy_tok'))
+                        || window.localStorage?.getItem('auth_token');
+                } catch (_) { /* Storage may be unavailable; cookie authentication can still be tried. */ }
+                if (typeof token === 'string' && token.trim() && token.length <= 8192) {
+                    headers.authorization = `Bearer ${token}`;
+                }
+            }
             const response = await originalFetch.call(window, url.href, {
                 method, credentials: 'include', redirect: 'error', cache: 'no-store',
-                headers: { ...sessionHeaders, Accept: 'application/json' }, signal: controller.signal
+                headers, signal: controller.signal
             });
             return { status: response.status, body: await readJSON(response) };
         } catch (_) {
@@ -155,9 +173,76 @@ function installPortalCheckIn(expectedOrigin) {
     const finiteAmount = (value) => (typeof value === 'number' || typeof value === 'string')
         && String(value).trim() !== '' && Number.isFinite(Number(value));
 
+    const openMindsState = ({ status, body }) => {
+        if (status === 401) return 'needsLogin';
+        if (status === 404 || status === 405) return 'unsupported';
+        if (status < 200 || status >= 300 || !body || body.error || body.success === false) {
+            return failureStatus(body, 'failed');
+        }
+        if (body.enabled === false) return 'notEnabled';
+        if (body.enabled !== true || typeof body.claimed_today !== 'boolean') return 'failed';
+        if (body.claimed_today) return 'alreadyCompleted';
+        if (!finiteAmount(body.available)) return 'failed';
+        return Number(body.available) < 0.01 ? 'balanceFull' : 'ready';
+    };
+    const openMindsBalance = (body) => finiteAmount(body?.balance)
+        ? { balanceValue: String(body.balance), balanceUnit: 'USD' } : {};
+    const claimOpenMinds = async (selector = null) => {
+        if (cancelled) return result('uncertain');
+        const status = await request('/claim/api/status');
+        if (cancelled) return result('uncertain');
+        if (location.origin !== expectedOrigin) return result('needsLogin');
+        const state = openMindsState(status);
+        if (state !== 'ready') return result(state, state === 'alreadyCompleted' ? openMindsBalance(status.body) : {});
+        if (requiresVerification()) return result('needsVerification');
+
+        let submitted;
+        if (selector !== null) {
+            let button;
+            for (let attempt = 0; attempt < 20; attempt++) {
+                if (cancelled) return result('uncertain');
+                if (location.origin !== expectedOrigin || requiresLogin()) return result('needsLogin');
+                if (requiresVerification()) return result('needsVerification');
+                let matches;
+                try { matches = [...document.querySelectorAll(selector || '#b1')].filter(visible); }
+                catch (_) { return result('failed'); }
+                // This page also has an invitation-reward button; never click that action.
+                if (matches.length > 1 || matches.some((control) => control.id !== 'b1' || !control.matches('button'))) {
+                    return result('unsupported');
+                }
+                button = matches[0];
+                if (button && !button.disabled && button.getAttribute('aria-disabled') !== 'true') break;
+                await new Promise((resolve) => setTimeout(resolve, 400));
+            }
+            if (!button || button.disabled || button.getAttribute('aria-disabled') === 'true') return result('unsupported');
+            if (cancelled) return result('uncertain');
+            if (location.origin !== expectedOrigin || requiresLogin()) return result('needsLogin');
+            if (requiresVerification()) return result('needsVerification');
+            button.click();
+        } else {
+            // Exactly one daily claim. Invitation rewards are a separate action.
+            submitted = await request('/claim/api/daily', 'POST');
+        }
+        for (let attempt = 0; attempt < (selector === null ? 1 : 4); attempt++) {
+            if (selector !== null) await new Promise((resolve) => setTimeout(resolve, 350));
+            const confirmed = await request('/claim/api/status');
+            const confirmedState = openMindsState(confirmed);
+            if (confirmedState === 'alreadyCompleted') {
+                const success = selector !== null || (submitted.status >= 200 && submitted.status < 300
+                    && !submitted.body?.error && submitted.body?.success !== false
+                    && finiteAmount(submitted.body?.amount) && Number(submitted.body.amount) > 0);
+                return result(success ? 'succeeded' : 'alreadyCompleted', openMindsBalance(confirmed.body));
+            }
+            if (confirmedState !== 'ready') break;
+        }
+        if (submitted?.status === 401) return result('needsLogin');
+        return result(failureStatus(submitted?.body, 'uncertain'));
+    };
+
     const background = async (prefix) => {
         if (location.origin !== expectedOrigin) return result('needsLogin');
         if (requiresLogin()) return result('needsLogin');
+        if (openMindsPortal) return claimOpenMinds();
         const timezone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'Asia/Shanghai';
         const siteMonth = new Intl.DateTimeFormat('en-CA', {
             timeZone: 'Asia/Shanghai', year: 'numeric', month: '2-digit'
@@ -229,6 +314,13 @@ function installPortalCheckIn(expectedOrigin) {
 
     const page = async (selector, allowNavigation) => {
         if (location.origin !== expectedOrigin || requiresLogin()) return result('needsLogin');
+        if (openMindsPortal) {
+            if (cancelled) return result('uncertain');
+            if (location.pathname !== '/claim/') {
+                return allowNavigation ? result('navigate', { path: `${expectedOrigin}/claim/` }) : result('unsupported');
+            }
+            return claimOpenMinds(selector || '');
+        }
         let button = null;
         for (let attempt = 0; attempt < 20; attempt++) {
             if (cancelled) return result('uncertain');

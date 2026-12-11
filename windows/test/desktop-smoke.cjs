@@ -35,6 +35,17 @@ module.exports = async function desktopSmoke({ mainWindow, browsers, store, acti
   assert.equal(await evaluate("document.querySelector('.update-banner').innerText.includes('下载便携版')"), true);
   mainWindow.webContents.send('hub:state', currentState);
   await settle();
+  mainWindow.webContents.send('hub:state', { ...currentState, update: {
+    phase: 'available', currentVersion: '0.1.1', availableVersion: '0.1.2', installed: false, mandatory: true
+  } });
+  await settle();
+  assert.equal(await evaluate("document.body.classList.contains('update-required')"), true);
+  assert.equal(await evaluate("document.querySelector('.mandatory-update').innerText.includes('必须安装 Windows 版 0.1.2')"), true);
+  assert.equal(await evaluate("document.querySelector('.mandatory-update button').innerText.includes('下载便携版 0.1.2')"), true);
+  await capture('mandatory-update.png');
+  mainWindow.webContents.send('hub:state', currentState);
+  await settle();
+  assert.equal(await evaluate("document.body.classList.contains('update-required')"), false);
   await evaluate("document.querySelector('#updateNav').click()");
   for (let i = 0; i < 50; i++) {
     if (await evaluate("document.querySelector('#toast').innerText.includes('已是最新版本')")) break;

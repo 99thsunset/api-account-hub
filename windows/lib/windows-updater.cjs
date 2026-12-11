@@ -7,6 +7,11 @@ const REPOSITORY = 'api-account-hub';
 const RELEASES_API = `https://api.github.com/repos/${OWNER}/${REPOSITORY}/releases?per_page=100`;
 const RELEASE_PAGE = `https://github.com/${OWNER}/${REPOSITORY}/releases`;
 const MAX_RESPONSE_SIZE = 2_000_000;
+const UPDATE_ACTIONS = new Set(['getState', 'checkForUpdates', 'downloadUpdate', 'installUpdate', 'openWindowsRelease']);
+
+function isUpdateActionAllowed(action, update) {
+  return update?.mandatory !== true || UPDATE_ACTIONS.has(action);
+}
 
 function versionParts(value) {
   if (typeof value !== 'string' || !/^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/.test(value)) return null;
@@ -95,9 +100,10 @@ async function fetchReleases(fetcher, signal = AbortSignal.timeout(15000)) {
 }
 
 class WindowsUpdater {
-  constructor({ currentVersion, installed, autoUpdater, fetcher, onChange = () => {} }) {
+  constructor({ currentVersion, installed, autoUpdater, fetcher, mandatoryUpdates = false, onChange = () => {} }) {
     this.currentVersion = currentVersion;
     this.installed = installed === true;
+    this.mandatoryUpdates = mandatoryUpdates === true;
     this.autoUpdater = autoUpdater;
     this.fetcher = fetcher;
     this.onChange = onChange;
@@ -105,10 +111,11 @@ class WindowsUpdater {
     this.downloadPromise = null;
     this.release = null;
     this.value = {
-      phase: this.installed ? 'idle' : 'portable',
+      phase: this.mandatoryUpdates ? 'checking' : this.installed ? 'idle' : 'portable',
       currentVersion,
       availableVersion: null,
       releasePage: RELEASE_PAGE,
+      mandatory: this.mandatoryUpdates,
       progress: null,
       checkedAt: null,
       error: null
@@ -135,9 +142,16 @@ class WindowsUpdater {
       availableVersion: info?.version ?? this.value.availableVersion,
       releaseNotes: typeof info?.releaseNotes === 'string' ? info.releaseNotes.slice(0, 8000) : null
     }));
-    this.autoUpdater.on('update-not-available', () => this.set({
-      phase: 'current', availableVersion: null, progress: null, error: null
-    }));
+    this.autoUpdater.on('update-not-available', () => {
+      const mandatory = this.mandatoryUpdates && this.release !== null;
+      this.set({
+        phase: mandatory ? 'available' : 'current',
+        availableVersion: mandatory ? releaseVersion(this.release) : null,
+        mandatory,
+        progress: null,
+        error: mandatory ? '更新源尚未提供必需版本的完整安装元数据，可打开 Release 页面手动更新。' : null
+      });
+    });
     this.autoUpdater.on('download-progress', (progress) => this.set({
       phase: 'downloading',
       progress: Number.isFinite(progress?.percent) ? Math.max(0, Math.min(100, Math.round(progress.percent))) : 0
@@ -150,6 +164,7 @@ class WindowsUpdater {
     }));
     this.autoUpdater.on('error', (error) => this.set({
       phase: 'error',
+      mandatory: this.mandatoryUpdates && this.release !== null,
       error: safeError(error)
     }));
   }
@@ -164,18 +179,25 @@ class WindowsUpdater {
   }
 
   async performCheck({ manual }) {
-    this.set({ phase: 'checking', error: null, checkedAt: new Date().toISOString() });
+    const knownMandatoryRelease = this.mandatoryUpdates && this.release !== null;
+    this.set({
+      phase: 'checking',
+      mandatory: this.value.mandatory === true || knownMandatoryRelease,
+      error: null,
+      checkedAt: new Date().toISOString()
+    });
     try {
       const releases = await fetchReleases(this.fetcher);
       const release = selectWindowsRelease(releases, this.currentVersion);
       if (!release) {
         this.release = null;
-        return this.set({ phase: 'current', availableVersion: null, releasePage: RELEASE_PAGE, progress: null, error: null });
+        return this.set({ phase: 'current', availableVersion: null, releasePage: RELEASE_PAGE, mandatory: false, progress: null, error: null });
       }
       this.release = release;
-      this.set({ availableVersion: releaseVersion(release), releasePage: releasePageURL(release.tag_name) });
+      const mandatory = this.mandatoryUpdates;
+      this.set({ availableVersion: releaseVersion(release), releasePage: releasePageURL(release.tag_name), mandatory });
       if (!this.installed) {
-        return this.set({ phase: 'available', availableVersion: releaseVersion(release), error: null });
+        return this.set({ phase: 'available', availableVersion: releaseVersion(release), mandatory, error: null });
       }
       this.autoUpdater.setFeedURL({
         provider: 'generic',
@@ -191,7 +213,11 @@ class WindowsUpdater {
       }
       return this.snapshot();
     } catch (error) {
-      const state = this.set({ phase: 'error', error: safeError(error) });
+      const state = this.set({
+        phase: 'error',
+        mandatory: this.mandatoryUpdates && this.release !== null,
+        error: safeError(error)
+      });
       if (manual) return state;
       return state;
     }
@@ -241,6 +267,7 @@ module.exports = {
   compareVersions,
   fetchReleases,
   isNsisInstalled,
+  isUpdateActionAllowed,
   releaseVersion,
   selectWindowsRelease,
   updateFeedURL,

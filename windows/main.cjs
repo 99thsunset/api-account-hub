@@ -10,7 +10,7 @@ const d = require('./lib/domain.cjs');
 const backup = require('./lib/backup.cjs');
 const { probe } = require('./lib/probe.cjs');
 const { PortalBrowsers } = require('./lib/browser.cjs');
-const { RELEASE_PAGE, WindowsUpdater, isNsisInstalled } = require('./lib/windows-updater.cjs');
+const { RELEASE_PAGE, WindowsUpdater, isNsisInstalled, isUpdateActionAllowed } = require('./lib/windows-updater.cjs');
 
 app.setName('APIAccountHubWindows');
 const testMode = process.env.API_ACCOUNT_HUB_SMOKE_TEST === '1' && !app.isPackaged;
@@ -114,6 +114,7 @@ async function runCheckIn(input) {
       needsVerification: '请在网页登录窗口完成人工验证或授权后重试。', needsGitHubCredentials: '请在网页登录窗口登录 GitHub，或在账号设置中保存 GitHub 凭据。',
       requiresRelogin: '请重新登录官网领取额度。', creditNotClaimed: '已登录，官网尚未确认今日额度。',
       notEnabled: '站点未开放签到。', unsupported: '未识别签到方式，可在账号设置中指定页面与按钮。',
+      balanceFull: '余额已满，暂时无需领取；使用部分额度后可手动重试签到。',
       uncertain: '签到结果待确认，请先在官网核对，避免重复提交。', failed: '签到失败，请核对官网状态。'
     };
     return { status: reply.status, message: messages[reply.status] };
@@ -121,7 +122,7 @@ async function runCheckIn(input) {
 }
 
 async function automaticCheckIns() {
-  if (scheduling || quitting || operations.size || maintenance) return;
+  if (scheduling || quitting || operations.size || maintenance || windowsUpdater?.snapshot().mandatory) return;
   scheduling = true;
   try {
     const now = new Date();
@@ -131,7 +132,7 @@ async function automaticCheckIns() {
         && !d.sameDay(a.checkInRecord?.attemptedAt, now);
     }).map((a) => ({ providerID: p.id, accountID: a.id })));
     for (const item of due) {
-      if (quitting) break;
+      if (quitting || windowsUpdater?.snapshot().mandatory) break;
       try { const result = await runCheckIn(item); notify(result.message, !['succeeded', 'alreadyCompleted'].includes(result.status)); }
       catch { notify('自动签到未完成，请在账号详情中查看状态后重试。', true); }
     }
@@ -167,6 +168,9 @@ async function exportJSON(input) {
 async function action(name, input = {}) {
   if (typeof name !== 'string' || !input || typeof input !== 'object' || Array.isArray(input)) throw new Error('操作参数无效。');
   if (name === 'getState') return state();
+  if (!isUpdateActionAllowed(name, windowsUpdater?.snapshot())) {
+    throw new Error('此 Windows 版本必须先完成软件更新，才能继续使用。');
+  }
   if (maintenance) throw new Error('正在恢复资料，请稍后重试。');
   if (name === 'checkForUpdates') {
     const update = await windowsUpdater.check({ manual: true });
@@ -293,6 +297,7 @@ else {
       windowsUpdater = new WindowsUpdater({
         currentVersion: app.getVersion(),
         installed: app.isPackaged && process.platform === 'win32' && isNsisInstalled(process.execPath),
+        mandatoryUpdates: !testMode,
         autoUpdater,
         fetcher: testMode
           ? async () => ({ ok: true, text: async () => '[]' })
@@ -315,7 +320,7 @@ else {
         scheduler = setInterval(() => automaticCheckIns().catch(() => notify('自动签到检查失败，请重启应用后重试。', true)), 60000);
         scheduler.unref();
         powerMonitor.on('resume', () => automaticCheckIns().catch(() => notify('唤醒后签到检查失败，请手动重试。', true)));
-        updateStartupCheck = setTimeout(() => windowsUpdater.check({ manual: false }), 12000);
+        updateStartupCheck = setTimeout(() => windowsUpdater.check({ manual: false }), 0);
         updateStartupCheck.unref();
         updateScheduler = setInterval(() => windowsUpdater.check({ manual: false }), 12 * 60 * 60 * 1000);
         updateScheduler.unref();
