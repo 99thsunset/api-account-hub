@@ -5,8 +5,14 @@ const path = require('node:path');
 const vm = require('node:vm');
 
 const swift = fs.readFileSync(path.join(__dirname, '../../Sources/APIAccountHub/Infrastructure/PortalSyncService.swift'), 'utf8');
-const requestSource = swift.slice(swift.indexOf('private static func request('))
-    .split('let function = """\n')[1].split('\n        """')[0];
+
+function extractRequestSource(source) {
+    const normalized = source.replace(/\r\n/g, '\n');
+    return normalized.slice(normalized.indexOf('private static func request('))
+        .split('let function = """\n')[1].split('\n        """')[0];
+}
+
+const requestSource = extractRequestSource(swift);
 
 async function request(endpoints, fetcher, useSessionHelper = true) {
     const calls = [];
@@ -24,6 +30,11 @@ async function request(endpoints, fetcher, useSessionHelper = true) {
     });
     return { responses: JSON.parse(response), calls, window };
 }
+
+test('Swift 同步脚本提取兼容 Windows CRLF 换行', () => {
+    const crlfSource = swift.replace(/\r\n/g, '\n').replace(/\n/g, '\r\n');
+    assert.equal(extractRequestSource(crlfSource), requestSource);
+});
 
 test('macOS 同步请求脚本通过已有会话助手读取余额与配置', async () => {
     const result = await request({ 'balance.new-api': '/api/user/self', 'status.new-api': '/api/status' },
