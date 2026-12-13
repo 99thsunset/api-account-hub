@@ -3,6 +3,20 @@ import Foundation
 import WebKit
 
 @MainActor
+protocol PortalSessionRemoving {
+    func remove(accountID: UUID, completion: @escaping (String?) -> Void)
+}
+
+@MainActor
+struct WebKitPortalSessionRemover: PortalSessionRemoving {
+    func remove(accountID: UUID, completion: @escaping (String?) -> Void) {
+        WKWebsiteDataStore.remove(forIdentifier: accountID) { error in
+            completion(error?.localizedDescription)
+        }
+    }
+}
+
+@MainActor
 final class PortalBrowserSession: NSObject, WKNavigationDelegate, WKUIDelegate {
     let webView: WKWebView
     private let origin: String

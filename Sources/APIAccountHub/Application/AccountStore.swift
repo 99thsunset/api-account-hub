@@ -24,6 +24,7 @@ final class AccountStore: ObservableObject {
     private var probeTasks: [UUID: Task<Void, Never>] = [:]
     private let checkInService: any PortalCheckInPerforming
     private let balanceProbeService: any PortalBalanceProbing
+    private let portalSessionRemover: any PortalSessionRemoving
     private var checkInTasks: [UUID: Task<AccountCheckInResult, Error>] = [:]
     private var automaticCheckInTask: Task<Void, Never>?
     private var automaticBalanceProbeTask: Task<Void, Never>?
@@ -50,12 +51,14 @@ final class AccountStore: ObservableObject {
         metadataStore: any ProviderMetadataStore = MetadataRepository(),
         secretVault: any SecretVault = LocalSecretVault(),
         checkInService: (any PortalCheckInPerforming)? = nil,
-        balanceProbeService: (any PortalBalanceProbing)? = nil
+        balanceProbeService: (any PortalBalanceProbing)? = nil,
+        portalSessionRemover: (any PortalSessionRemoving)? = nil
     ) {
         self.metadataStore = metadataStore
         self.secretVault = secretVault
         self.checkInService = checkInService ?? PortalCheckInService()
         self.balanceProbeService = balanceProbeService ?? PortalBalanceProbeService()
+        self.portalSessionRemover = portalSessionRemover ?? WebKitPortalSessionRemover()
         reload()
     }
 
@@ -1705,13 +1708,11 @@ final class AccountStore: ObservableObject {
     }
 
     private func removePortalSession(accountID: UUID) {
-        WKWebsiteDataStore.remove(forIdentifier: accountID) { [weak self] error in
-            if let error {
-                NSLog("Failed to remove the web session for account %@: %@", accountID.uuidString, error.localizedDescription)
-                let message = error.localizedDescription
-                Task { @MainActor [weak self] in
-                    self?.portalSessionCleanupFailures[accountID] = message
-                }
+        portalSessionRemover.remove(accountID: accountID) { [weak self] message in
+            guard let message else { return }
+            NSLog("Failed to remove the web session for account %@: %@", accountID.uuidString, message)
+            Task { @MainActor [weak self] in
+                self?.portalSessionCleanupFailures[accountID] = message
             }
         }
     }

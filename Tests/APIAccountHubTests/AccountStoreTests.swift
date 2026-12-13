@@ -274,7 +274,8 @@ final class AccountStoreTests: XCTestCase {
         try await MainActor.run {
             let vault = MemorySecretVault()
             let metadata = MemoryMetadataStore()
-            let store = AccountStore(metadataStore: metadata, secretVault: vault)
+            let sessionRemover = TestPortalSessionRemover()
+            let store = AccountStore(metadataStore: metadata, secretVault: vault, portalSessionRemover: sessionRemover)
             let providerID = try store.addProvider(
                 name: "AgentRouter",
                 baseURL: "https://agentrouter.org/v1",
@@ -328,13 +329,19 @@ final class AccountStoreTests: XCTestCase {
             try store.removeAccount(providerID: providerID, accountID: accountID)
             XCTAssertNil(try vault.read(account: account.agentRouterGitHubPasswordVaultAccount))
             XCTAssertNil(try vault.read(account: account.agentRouterGitHubTOTPVaultAccount))
+            XCTAssertEqual(sessionRemover.removedAccountIDs, [accountID])
         }
     }
 
     func testAccountDeletionRemovesItsCredentialsAndKeys() async throws {
         try await MainActor.run {
             let vault = MemorySecretVault()
-            let store = AccountStore(metadataStore: MemoryMetadataStore(), secretVault: vault)
+            let sessionRemover = TestPortalSessionRemover()
+            let store = AccountStore(
+                metadataStore: MemoryMetadataStore(),
+                secretVault: vault,
+                portalSessionRemover: sessionRemover
+            )
             let providerID = try store.addProvider(
                 name: "示例服务",
                 baseURL: "https://api.example.com",
@@ -364,6 +371,7 @@ final class AccountStoreTests: XCTestCase {
             XCTAssertEqual(try store.loginPassword(for: retainedAccountID), "keep-password")
             XCTAssertEqual(store.providers.first?.accounts.count, 1)
             XCTAssertEqual(store.providers.first?.accounts.first?.keys.count, 1)
+            XCTAssertEqual(sessionRemover.removedAccountIDs, [removedAccountID])
         }
     }
 
@@ -371,7 +379,8 @@ final class AccountStoreTests: XCTestCase {
         try await MainActor.run {
             let metadataStore = MemoryMetadataStore()
             let vault = MemorySecretVault()
-            let store = AccountStore(metadataStore: metadataStore, secretVault: vault)
+            let sessionRemover = TestPortalSessionRemover()
+            let store = AccountStore(metadataStore: metadataStore, secretVault: vault, portalSessionRemover: sessionRemover)
             let providerID = try store.addProvider(
                 name: "示例服务",
                 baseURL: "https://api.example.com",
@@ -392,13 +401,19 @@ final class AccountStoreTests: XCTestCase {
             XCTAssertEqual(try vault.read(account: account.loginPasswordKeychainAccount), "private-password")
             XCTAssertEqual(try vault.read(account: key.keychainAccount), "private-key")
             XCTAssertEqual(store.providers.first?.accounts.first?.id, accountID)
+            XCTAssertTrue(sessionRemover.removedAccountIDs.isEmpty)
         }
     }
 
     func testProviderDeletionRemovesCredentialsFromEveryAccount() async throws {
         try await MainActor.run {
             let vault = MemorySecretVault()
-            let store = AccountStore(metadataStore: MemoryMetadataStore(), secretVault: vault)
+            let sessionRemover = TestPortalSessionRemover()
+            let store = AccountStore(
+                metadataStore: MemoryMetadataStore(),
+                secretVault: vault,
+                portalSessionRemover: sessionRemover
+            )
             let providerID = try store.addProvider(
                 name: "示例服务",
                 baseURL: "https://api.example.com",
@@ -430,6 +445,7 @@ final class AccountStoreTests: XCTestCase {
             for credential in removedCredentials {
                 XCTAssertNil(try vault.read(account: credential))
             }
+            XCTAssertEqual(Set(sessionRemover.removedAccountIDs), Set(provider.accounts.map(\.id)))
         }
     }
 
@@ -513,7 +529,8 @@ final class AccountStoreTests: XCTestCase {
     func testEncryptedBackupRestoresMetadataAndAllAssociatedCredentials() async throws {
         let metadata = MemoryMetadataStore()
         let vault = MemorySecretVault()
-        let store = AccountStore(metadataStore: metadata, secretVault: vault)
+        let sessionRemover = TestPortalSessionRemover()
+        let store = AccountStore(metadataStore: metadata, secretVault: vault, portalSessionRemover: sessionRemover)
         let password = "backup password 123"
         let providerID = try store.addProvider(
             name: "备份站点",
@@ -561,6 +578,7 @@ final class AccountStoreTests: XCTestCase {
         XCTAssertNil(try vault.read(account: temporaryKey.keychainAccount))
         XCTAssertEqual(metadata.providers, store.providers)
         XCTAssertTrue(metadata.communitySites.isEmpty)
+        XCTAssertEqual(Set(sessionRemover.removedAccountIDs), Set([accountID, otherAccountID]))
     }
 
     @MainActor
@@ -647,6 +665,16 @@ private final class MemoryMetadataStore: ProviderMetadataStore {
 
 private enum MetadataStoreError: Error {
     case saveFailed
+}
+
+@MainActor
+private final class TestPortalSessionRemover: PortalSessionRemoving {
+    private(set) var removedAccountIDs: [UUID] = []
+
+    func remove(accountID: UUID, completion: @escaping (String?) -> Void) {
+        removedAccountIDs.append(accountID)
+        completion(nil)
+    }
 }
 
 private final class MemorySecretVault: SecretVault {
