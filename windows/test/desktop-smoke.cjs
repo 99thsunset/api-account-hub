@@ -24,6 +24,10 @@ module.exports = async function desktopSmoke({ mainWindow, browsers, store, acti
   assert.equal(await evaluate("document.querySelectorAll('#main [data-action=addProvider]').length === 1"), true);
   assert.equal(await evaluate("!document.querySelector('.sidebar [data-action=addProvider]')"), true);
   assert.equal(await evaluate("!!document.querySelector('#main [data-action=communitySites]')"), true);
+  assert.equal(await evaluate("!document.querySelector('.sidebar [data-action=communitySites]')"), true);
+  assert.deepEqual(await evaluate(`[
+    '8493.561124', '4196.3498799', '12.5', '-12.5', '-0.1', '9007199254740993.5', '1.25e2', '未同步'
+  ].map(balanceValue)`), ['8494', '4196', '13', '-13', '0', '9007199254740994', '125', '未同步']);
   assert.equal(await evaluate("typeof require === 'undefined'"), true);
   const updateState = await bridge('checkForUpdates');
   assert.equal(updateState.phase, 'current');
@@ -134,6 +138,14 @@ module.exports = async function desktopSmoke({ mainWindow, browsers, store, acti
     assert.equal(await evaluate("document.querySelector('.provider-card').innerText.includes('API') && document.querySelector('.provider-card').innerText.includes('官网')"), true);
     await capture('workbench.png');
     await evaluate(`document.querySelector('[data-action="provider"][data-provider="${p.id}"]').click()`);
+    await settle();
+    assert.equal(await evaluate("!!document.querySelector('.provider-banner .provider-info') && document.querySelector('.provider-banner').getBoundingClientRect().bottom <= document.querySelector('.provider-stats').getBoundingClientRect().top"), true);
+    await evaluate("document.querySelector('.provider-login-menu > summary').click()");
+    assert.equal(await evaluate("document.querySelectorAll('.provider-login-menu [data-action=openPortal]').length === 3"), true);
+    await evaluate(`document.querySelector('.provider-login-menu [data-account="${a.id}"]').click()`);
+    await delay(150);
+    assert.equal(browsers.windows.get(a.id)?.window.isVisible(), true);
+    await evaluate("document.querySelector('.provider-login-menu').open = false");
     await capture('desktop.png');
     mainWindow.setContentSize(860, 740);
     await capture('compact.png');
@@ -142,6 +154,8 @@ module.exports = async function desktopSmoke({ mainWindow, browsers, store, acti
     await evaluate(`document.querySelector('[data-account-panel="${a.id}"] > summary').click()`);
     await settle();
     assert.equal(await evaluate("getComputedStyle(document.querySelector('.account-grid')).gridTemplateColumns.split(' ').length === 3"), true);
+    assert.equal(await evaluate("document.querySelector('.account-meta').innerText.includes('13 USD')"), true);
+    assert.equal(store.data.providers[0].accounts[0].balance, '12.5');
     await evaluate(`document.querySelector('[data-action="addKey"][data-account="${a.id}"]').click()`);
     assert.equal(await evaluate('document.querySelector("#editor").open'), true);
     await evaluate(`document.querySelector('[name="name"]').value='表单测试 Key';document.querySelector('[name="secret"]').value='synthetic-form-key';document.querySelector('#editorForm').requestSubmit()`);
@@ -158,7 +172,7 @@ module.exports = async function desktopSmoke({ mainWindow, browsers, store, acti
     const communitySite = store.state().communitySites[0];
     await evaluate("document.querySelector('[data-action=dashboard]').click()");
     await settle();
-    assert.equal(await evaluate("document.querySelector('.summary-item.balance-metric dd').innerText.includes('USD 12.5')"), true);
+    assert.equal(await evaluate("document.querySelector('.summary-item.balance-metric dd').innerText === 'USD 13'"), true);
     assert.equal(await evaluate("getComputedStyle(document.querySelector('.summary-item.balance-metric')).display === 'flex'"), true);
     await capture('workbench-compact.png');
     await evaluate("document.querySelector('[data-action=communitySites]').click()");

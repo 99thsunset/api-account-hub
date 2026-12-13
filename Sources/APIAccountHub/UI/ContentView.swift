@@ -146,10 +146,6 @@ struct ContentView: View {
                     Label("工作台", systemImage: "square.grid.2x2.fill")
                         .tag(SidebarDestination.workbench)
                         .listRowSeparator(.hidden)
-
-                    Label("公益站目录", systemImage: "heart.text.square")
-                        .tag(SidebarDestination.communitySites)
-                        .listRowSeparator(.hidden)
                 }
 
                 Section {

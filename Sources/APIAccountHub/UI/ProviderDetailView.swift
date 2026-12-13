@@ -19,7 +19,6 @@ struct ProviderDetailView: View {
             VStack(alignment: .leading, spacing: 24) {
                 providerBanner
                 providerSummary
-                providerInfoCard
                 accountsSection
             }
             .padding(.horizontal, 22)
@@ -216,33 +215,39 @@ struct ProviderDetailView: View {
     }
 
     private var providerBanner: some View {
-        HStack(spacing: 16) {
-            VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: 16) {
+            HStack(spacing: 16) {
                 Text(provider.name)
                     .modifier(HubTheme.scaledFont(size: 27, weight: .semibold, design: .rounded))
                     .foregroundStyle(.white)
                     .lineLimit(2)
                     .minimumScaleFactor(0.82)
 
+                Spacer(minLength: 4)
+
+                ZStack {
+                    RoundedRectangle(cornerRadius: 24, style: .continuous)
+                        .fill(.white.opacity(0.11))
+                        .frame(width: 76, height: 76)
+
+                    Image(systemName: "server.rack")
+                        .modifier(HubTheme.scaledFont(size: 30, weight: .light))
+                        .foregroundStyle(.white)
+                }
+                .overlay {
+                    RoundedRectangle(cornerRadius: 24, style: .continuous)
+                        .strokeBorder(.white.opacity(0.38), lineWidth: 1)
+                }
+                .accessibilityHidden(true)
             }
 
-            Spacer(minLength: 4)
+            Rectangle()
+                .fill(.white.opacity(0.25))
+                .frame(height: 1)
 
-            ZStack {
-                RoundedRectangle(cornerRadius: 24, style: .continuous)
-                    .fill(.white.opacity(0.11))
-                    .frame(width: 76, height: 76)
-
-                Image(systemName: "server.rack")
-                    .modifier(HubTheme.scaledFont(size: 30, weight: .light))
-                    .foregroundStyle(.white)
-            }
-            .overlay {
-                RoundedRectangle(cornerRadius: 24, style: .continuous)
-                    .strokeBorder(.white.opacity(0.38), lineWidth: 1)
-            }
-            .accessibilityHidden(true)
+            providerLinks
         }
+        .foregroundStyle(.white)
         .padding(.horizontal, 22)
         .padding(.vertical, 20)
         .background {
@@ -284,34 +289,30 @@ struct ProviderDetailView: View {
         }
     }
 
-    private var providerInfoCard: some View {
+    private var providerLinks: some View {
         VStack(alignment: .leading, spacing: 12) {
-            HStack(spacing: 9) {
-                cardIcon("server.rack")
-                Text("中转站地址")
-                    .modifier(HubTheme.scaledFont(size: 13, weight: .semibold))
-                Spacer()
-            }
-
             addressRow(title: "API 请求地址", value: provider.baseURL) {
                 copyButton(identifier: "base-url", title: "复制 API 地址") {
                     copy(provider.baseURL, identifier: "base-url")
                 }
             }
 
-            Divider()
+            Rectangle()
+                .fill(.white.opacity(0.25))
+                .frame(height: 1)
 
             HStack(alignment: .top, spacing: 12) {
                 VStack(alignment: .leading, spacing: 6) {
                     Text("服务商官网")
                         .modifier(HubTheme.scaledFont(size: 10, weight: .medium))
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(.white.opacity(0.8))
                     Text(provider.websiteURL ?? "这条旧记录还没有官网地址")
                         .modifier(HubTheme.scaledFont(size: 11, weight: .medium, design: .monospaced))
-                        .foregroundStyle(provider.websiteURL == nil ? Color.secondary : Color.primary)
+                        .foregroundStyle(.white)
                         .lineLimit(1)
                         .truncationMode(.middle)
                         .textSelection(.enabled)
+                        .help(provider.websiteURL ?? "这条旧记录还没有官网地址")
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
 
@@ -326,13 +327,8 @@ struct ProviderDetailView: View {
                             .modifier(HubTheme.scaledFont(size: 10, weight: .semibold))
                     }
                 }
+                .tint(.white)
             }
-        }
-        .padding(16)
-        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-        .overlay {
-            RoundedRectangle(cornerRadius: 18, style: .continuous)
-                .strokeBorder(HubTheme.separator.opacity(0.45), lineWidth: 1)
         }
     }
 
@@ -377,13 +373,14 @@ struct ProviderDetailView: View {
             VStack(alignment: .leading, spacing: 6) {
                 Text(title)
                     .modifier(HubTheme.scaledFont(size: 10, weight: .medium))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.white.opacity(0.8))
                 Text(value)
                     .modifier(HubTheme.scaledFont(size: 11, weight: .medium, design: .monospaced))
-                    .foregroundStyle(.primary)
+                    .foregroundStyle(.white)
                     .lineLimit(1)
                     .truncationMode(.middle)
                     .textSelection(.enabled)
+                    .help(value)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
             action()
@@ -526,15 +523,6 @@ struct ProviderDetailView: View {
         }
     }
 
-    private func cardIcon(_ symbol: String) -> some View {
-        Image(systemName: symbol)
-            .modifier(HubTheme.scaledFont(size: 12, weight: .semibold))
-            .foregroundStyle(HubTheme.accent)
-            .frame(width: 27, height: 27)
-            .background(HubTheme.accent.opacity(0.09), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-            .accessibilityHidden(true)
-    }
-
     private func copyButton(
         identifier: String,
         title: String,
@@ -546,7 +534,7 @@ struct ProviderDetailView: View {
                 systemImage: copiedItem == identifier ? "checkmark" : "doc.on.doc"
             )
             .modifier(HubTheme.scaledFont(size: 10, weight: .medium))
-            .foregroundStyle(copiedItem == identifier ? Color.green : HubTheme.accent)
+            .foregroundStyle(.white)
         }
         .buttonStyle(.plain)
         .help(title)
@@ -950,7 +938,7 @@ private struct ProviderAccountCard: View {
     private var balanceSummaryText: String {
         guard let balance = account.balance else { return "余额未同步" }
         let unit = account.balanceUnit.map { " \($0)" } ?? ""
-        return "余额 \(balance)\(unit)"
+        return "余额 \(BalanceSummary.formattedValue(balance))\(unit)"
     }
 
     private var keyCountSummary: some View {

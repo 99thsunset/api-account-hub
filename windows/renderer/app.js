@@ -45,9 +45,16 @@ function header(title, subtitle, actions = '') {
   return `<header class="page-header"><div><h1>${e(title)}</h1><p>${e(subtitle)}</p></div><div class="actions">${actions}</div></header>`;
 }
 function modelTags(models) { return `<div class="model-catalog">${models.map((model) => `<span class="model-tag">${e(model)}</span>`).join('')}</div>`; }
+const balanceFormatter = new Intl.NumberFormat('en-US', { useGrouping: false, maximumFractionDigits: 0 });
+function balanceValue(value) {
+  const raw = String(value).trim();
+  if (!/^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/.test(raw) || !Number.isFinite(Number(raw))) return String(value);
+  const formatted = balanceFormatter.format(raw);
+  return formatted === '-0' ? '0' : formatted;
+}
 function balanceText(totals) {
   if (!Array.isArray(totals) || !totals.length) return '暂无余额数据';
-  return totals.map(({ unit, value }) => `${unit ? `${unit} ` : ''}${value}`).join(' · ');
+  return totals.map(({ unit, value }) => `${unit ? `${unit} ` : ''}${balanceValue(value)}`).join(' · ');
 }
 function find(ids) {
   const provider = state.providers.find((p) => p.id === ids.providerID);
@@ -113,9 +120,6 @@ function render() {
     <span class="provider-initial">${e([...p.name][0])}</span><span class="nav-name">${e(p.name)}</span><span class="nav-count">${p.accounts.length}</span></button>`).join('')
     || `<p class="sidebar-empty">${query ? '没有匹配的中转站' : '添加中转站，开始整理账号与密钥。'}</p>`;
   $('#dashboardNav').classList.toggle('active', route === 'dashboard');
-  $('#communitySitesNav').classList.toggle('active', route === 'communitySites');
-  if (route === 'communitySites') $('#communitySitesNav').setAttribute('aria-current', 'page');
-  else $('#communitySitesNav').removeAttribute('aria-current');
   $('#settingsNav').classList.toggle('active', route === 'settings');
   const updateLabel = update.phase === 'available' ? '发现新版本'
     : update.phase === 'checking' ? '正在检查更新…'
@@ -183,19 +187,30 @@ function providerDetail() {
   if (!p) { route = 'dashboard'; return dashboard(); }
   const keys = p.accounts.flatMap((a) => a.keys);
   const providerBalances = state.summary.providerBalanceTotals?.[p.id] || [];
-  return header(p.name, `${p.accounts.length} 个账号 · ${keys.length} 个 API Key`,
+  return `<section class="provider-banner">` + header(p.name, `${p.accounts.length} 个账号 · ${keys.length} 个 API Key`,
     button('editProvider', '编辑站点', attrs(p.id), '', busy()) + button('batchCheckIn', '批量签到', attrs(p.id), '', !p.accounts.length || busy())
     + button('addAccount', `${icon('plus')}添加账号`, attrs(p.id), 'primary', busy()))
+    + `<div class="provider-info" aria-label="中转站地址">
+      <div class="provider-address-row"><span>API 请求地址</span><code title="${e(p.baseURL)}">${e(p.baseURL)}</code>${button('copyAddress', `${icon('copy')}复制 API 地址`, attrs(p.id), 'small quiet')}</div>
+      <div class="provider-address-row"><span>服务商官网</span><code title="${e(p.websiteURL || '未填写')}">${e(p.websiteURL || '未填写')}</code><div class="actions">${providerLoginAction(p)}${p.websiteURL ? button('copyWebsiteAddress', `${icon('copy')}复制官网地址`, attrs(p.id), 'small quiet') : ''}</div></div>
+    </div></section>`
     + `<dl class="summary-strip provider-stats">
       ${[['账号', p.accounts.length], ['API Key', keys.length], ['已启用 Key', keys.filter((key) => key.isEnabled).length], ['有余额账号', p.accounts.filter((account) => account.balance != null).length], ['余额合计', balanceText(providerBalances)]]
         .map(([label, value]) => `<div class="summary-item${label === '余额合计' ? ' balance-metric' : ''}"><dt>${label}</dt><dd>${e(value)}</dd></div>`).join('')}
-    </dl>
-    <section class="provider-info"><h2>中转站地址</h2>
-      <div class="provider-address-row"><span>API 请求地址</span><code title="${e(p.baseURL)}">${e(p.baseURL)}</code>${button('copyAddress', `${icon('copy')}复制`, attrs(p.id), 'small quiet')}</div>
-      <div class="provider-address-row"><span>服务商官网</span><code title="${e(p.websiteURL || '未填写')}">${e(p.websiteURL || '未填写')}</code>${p.websiteURL ? button('copyWebsiteAddress', `${icon('copy')}复制`, attrs(p.id), 'small quiet') : ''}</div>
-    </section>`
+    </dl>`
     + (p.baseURL.startsWith('http:') || p.websiteURL?.startsWith('http:') ? '<p class="http-note">此站点使用 HTTP，登录资料或 API Key 会通过未加密连接发送。请确认这是可信网络。</p>' : '')
     + (p.accounts.length ? `<div class="account-grid">${p.accounts.map((a) => accountSection(p, a)).join('')}</div>` : `<section class="empty-state">${icon('globe')}<h2>为这个站点添加账号</h2><p>账号的登录资料、API Key 和网页登录会话会独立保存。</p>${button('addAccount', `${icon('plus')}添加账号`, attrs(p.id), 'primary')}</section>`);
+}
+
+function providerLoginAction(p) {
+  if (!p.websiteURL) return button('editProvider', '补充官网地址', attrs(p.id), 'small', busy());
+  if (!p.accounts.length) return button('addAccount', '添加登录账号', attrs(p.id), 'small', busy());
+  if (p.accounts.length === 1) {
+    const account = p.accounts[0];
+    return button('openPortal', `${icon('globe')}网页登录`, attrs(p.id, account.id), 'small', !!state.busy[account.id]);
+  }
+  return `<details class="provider-login-menu"><summary>选择账号登录</summary><div class="menu-actions">${p.accounts
+    .map((account) => button('openPortal', e(account.name), attrs(p.id, account.id), 'small', !!state.busy[account.id])).join('')}</div></details>`;
 }
 
 function accountSection(p, a) {
@@ -208,7 +223,7 @@ function accountSection(p, a) {
   const badgeClass = ['succeeded', 'alreadyCompleted'].includes(record?.status) ? 'success'
     : ['failed', 'needsLogin', 'needsGitHubCredentials'].includes(record?.status) ? 'error' : record ? 'warning' : '';
   return `<details class="account" data-account-panel="${a.id}"${expandedAccounts.has(a.id) ? ' open' : ''}><summary><div class="account-title"><h2>${e(a.name)}</h2><span>${a.keys.length} 个 Key</span></div><span class="badge ${running ? 'busy' : badgeClass}">${e(running || statusText[record?.status] || '尚未签到')}</span></summary><div class="account-body">
-    <div class="account-meta"><span>登录账号 <strong>${e(a.loginUsername || '未设置')}</strong></span><span>余额 <strong>${e(a.balance ?? '未同步')}${a.balanceUnit ? ` ${e(a.balanceUnit)}` : ''}</strong></span><span>站点模型 <strong>${a.syncedModels.length}</strong></span></div>
+    <div class="account-meta"><span>登录账号 <strong>${e(a.loginUsername || '未设置')}</strong></span><span>余额 <strong>${e(a.balance == null ? '未同步' : balanceValue(a.balance))}${a.balanceUnit ? ` ${e(a.balanceUnit)}` : ''}</strong></span><span>站点模型 <strong>${a.syncedModels.length}</strong></span></div>
     <div class="account-toolbar"><div class="actions primary-account-actions">${button('openPortal', icon('globe') + '网页登录', ids, '', !!running)}${button('sync', icon('refresh') + '同步数据', ids, '', !!running)}${button('checkIn', icon('check') + '签到', ids, '', !!running)}</div>
       <details class="account-actions-menu"><summary>更多操作</summary><div class="menu-actions">${button('probeBalance', '探测余额', ids, 'small', !!running)}${button('copyUsername', '复制账号', ids, 'small quiet', !a.loginUsername)}${button('copyPassword', '复制密码', ids, 'small quiet', !a.hasLoginPassword)}${button('editAccount', '账号设置', ids, 'small', busy())}</div></details>
     </div>

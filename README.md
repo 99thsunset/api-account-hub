@@ -2,11 +2,11 @@
 
 一个本地 macOS 桌面工具，用来整理 API 中转站、多个登录账号及其 API Key。
 
-macOS 下载：[v1.1.6 应用包](https://github.com/99thsunset/api-account-hub/releases/download/v1.1.6/APIAccountHub-1.1.6-arm64.zip) · [版本说明](https://github.com/99thsunset/api-account-hub/releases/tag/v1.1.6)。需要 Apple Silicon Mac 与 macOS 14 或更新版本。
+macOS 下载：[v1.1.8 应用包](https://github.com/99thsunset/api-account-hub/releases/download/v1.1.8/APIAccountHub-1.1.8-arm64.zip) · [版本说明](https://github.com/99thsunset/api-account-hub/releases/tag/v1.1.8)。需要 Apple Silicon Mac 与 macOS 14 或更新版本。
 
-Windows 10 / 11 64 位版本位于 [`windows/`](windows/README.md)，使用独立的 Electron 应用，支持多站点、多账号、多 Key、网页登录同步、签到和加密备份迁移。构建便携版使用 `cd windows && npm ci && npm run build:win`，产物为 `windows/dist/APIAccountHub-0.1.5-windows-x64.zip`；解压全部文件后运行 `APIAccountHub.exe`。两个平台可通过 `.iapibackup` 加密备份交换资料，网页登录会话需要重新登录。
+Windows 10 / 11 64 位版本位于 [`windows/`](windows/README.md)，使用独立的 Electron 应用，支持多站点、多账号、多 Key、网页登录同步、签到和加密备份迁移。构建便携版使用 `cd windows && npm ci && npm run build:win`，产物为 `windows/dist/APIAccountHub-0.1.9-windows-x64.zip`；解压全部文件后运行 `APIAccountHub.exe`。两个平台可通过 `.iapibackup` 加密备份交换资料，网页登录会话需要重新登录。
 
-Windows 下载：[安装包](https://github.com/99thsunset/api-account-hub/releases/download/windows-v0.1.4/APIAccountHub-0.1.4-windows-x64-setup.exe) · [便携 ZIP](https://github.com/99thsunset/api-account-hub/releases/download/windows-v0.1.4/APIAccountHub-0.1.4-windows-x64.zip) · [版本说明](https://github.com/99thsunset/api-account-hub/releases/tag/windows-v0.1.4)。从 v0.1.2 开始，启动时立即检查更新；发现较新版本后会锁定应用，直到安装版完成安装或便携版替换整个文件夹。首次检查遇到 GitHub 网络故障时仍可使用并重试。v0.1.1 及更早版本尚无强制门禁，首次升级仍需通过旧版更新提示安装 v0.1.2。Windows 使用独立版本标签，macOS 在线更新继续使用带签名 appcast 的 macOS Release。
+Windows 下载：[安装包](https://github.com/99thsunset/api-account-hub/releases/download/windows-v0.1.9/APIAccountHub-0.1.9-windows-x64-setup.exe) · [便携 ZIP](https://github.com/99thsunset/api-account-hub/releases/download/windows-v0.1.9/APIAccountHub-0.1.9-windows-x64.zip) · [版本说明](https://github.com/99thsunset/api-account-hub/releases/tag/windows-v0.1.9)。从 v0.1.2 开始，启动时立即检查更新；发现较新版本后会锁定应用，直到安装版完成安装或便携版替换整个文件夹。首次检查遇到 GitHub 网络故障时仍可使用并重试。v0.1.1 及更早版本尚无强制门禁，首次升级仍需通过旧版更新提示安装 v0.1.2。Windows 使用独立版本标签，macOS 在线更新继续使用带签名 appcast 的 macOS Release。
 
 ## 运行
 
@@ -22,7 +22,7 @@ swift run APIAccountHub
 sh scripts/build-app.sh
 ```
 
-应用包会生成在 `build/API账号聚合.app`。默认版本为 1.1.7（构建号 10），发布构建可设置 `APP_VERSION` 和 `APP_BUILD`；需要指定本机 SDK 时可设置 `MACOS_SDK_PATH`。
+应用包会生成在 `build/API账号聚合.app`。默认版本为 1.1.8（构建号 11），发布构建可设置 `APP_VERSION` 和 `APP_BUILD`；需要指定本机 SDK 时可设置 `MACOS_SDK_PATH`。
 
 ## 在线更新与发布
 
@@ -49,7 +49,8 @@ Sparkle 私钥保存在该仓库的 Actions Secret `SPARKLE_EDDSA_PRIVATE_KEY` �
 ## 功能
 
 - 默认打开工作台看板，汇总中转站、账号、API Key 与已启用密钥数量，并可直接进入站点详情。
-- 提供在线公益站目录（星驰 API、AgentRouter、APIfuli、OpenMinds），支持刷新、复制邀请入口或 API 地址，以及一键创建中转站。目录从公开 JSON 更新并在本机缓存，日常增删改目录无需应用发版；地址在目录界面隐藏，复制后粘贴查看。
+- 工作台提供在线公益站目录（星驰 API、AgentRouter、APIfuli、OpenMinds）入口，支持刷新、复制邀请入口或 API 地址，以及一键创建中转站。目录从公开 JSON 更新并在本机缓存，日常增删改目录无需应用发版；地址在目录界面隐藏，复制后粘贴查看。
+- 中转站顶部蓝色区域集中显示 API 地址、官网、复制和账号登录入口。余额及合计四舍五入显示整数，原始余额、汇总计算和导出保留完整精度。
 - 添加、编辑和删除多个中转站，每个中转站维护一个官网地址和一个 API 请求地址。
 - 在每个中转站下创建多个账号，维护账号名称、登录账号和登录密码。
 - 每个账号可复制登录账号和登录密码。选择账号打开官网后，登录页面会尝试自动填入已保存的凭据；也可手动重新填入，不会自动提交表单。

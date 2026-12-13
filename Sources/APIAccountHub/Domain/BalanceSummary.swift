@@ -7,7 +7,7 @@ struct BalanceTotal: Equatable, Identifiable {
     var id: String { unit ?? "" }
 
     var formattedValue: String {
-        NSDecimalNumber(decimal: value).stringValue
+        BalanceSummary.formattedValue(value)
     }
 }
 
@@ -18,10 +18,8 @@ enum BalanceSummary {
         var totals: [String: (unit: String?, value: Decimal)] = [:]
 
         for account in accounts {
-            guard let rawValue = account.balance?.trimmingCharacters(in: .whitespacesAndNewlines),
-                  rawValue.range(of: numericPattern, options: .regularExpression) != nil,
-                  let value = Decimal(string: rawValue, locale: Locale(identifier: "en_US_POSIX")),
-                  !value.isNaN else {
+            guard let rawValue = account.balance,
+                  let value = decimalValue(rawValue) else {
                 continue
             }
 
@@ -56,6 +54,26 @@ enum BalanceSummary {
             return total.formattedValue
         }
         .joined(separator: " · ")
+    }
+
+    static func formattedValue(_ rawValue: String) -> String {
+        guard let value = decimalValue(rawValue) else { return rawValue }
+        return formattedValue(value)
+    }
+
+    static func formattedValue(_ value: Decimal) -> String {
+        var source = value
+        var rounded = Decimal()
+        NSDecimalRound(&rounded, &source, 0, .plain)
+        return NSDecimalNumber(decimal: rounded).stringValue
+    }
+
+    private static func decimalValue(_ rawValue: String) -> Decimal? {
+        let text = rawValue.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard text.range(of: numericPattern, options: .regularExpression) != nil,
+              let value = Decimal(string: text, locale: Locale(identifier: "en_US_POSIX")),
+              !value.isNaN else { return nil }
+        return value
     }
 
     private static func normalizedUnit(_ value: String?) -> String? {

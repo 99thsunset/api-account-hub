@@ -4,9 +4,9 @@
 
 ## 使用
 
-解压 `APIAccountHub-0.1.4-windows-x64.zip` 到固定目录，然后运行 `APIAccountHub.exe`。请保留同一目录内的全部运行时文件，不能单独复制 EXE。便携版会在启动后及每 12 小时检查更新；发现新版本时会锁定主界面并打开对应 Windows Release，需退出应用、替换整个文件夹后重新启动。
+解压 `APIAccountHub-0.1.9-windows-x64.zip` 到固定目录，然后运行 `APIAccountHub.exe`。请保留同一目录内的全部运行时文件，不能单独复制 EXE。便携版会在启动后及每 12 小时检查更新；发现新版本时会锁定主界面并打开对应 Windows Release，需退出应用、替换整个文件夹后重新启动。
 
-也可从 [Windows v0.1.4 Release](https://github.com/99thsunset/api-account-hub/releases/tag/windows-v0.1.4) 下载 `APIAccountHub-0.1.4-windows-x64-setup.exe`，安装到当前 Windows 用户目录。安装版会在启动时、每 12 小时及电脑唤醒后检查更新。发现新版本后应用进入强制更新页，期间不能使用账号与资料功能；用户可下载更新并重启安装。检查或下载失败时会保留重试和 Release 页面入口。首次检查 GitHub 失败则允许继续使用。
+也可从 [Windows v0.1.9 Release](https://github.com/99thsunset/api-account-hub/releases/tag/windows-v0.1.9) 下载 `APIAccountHub-0.1.9-windows-x64-setup.exe`，安装到当前 Windows 用户目录。安装版会在启动时、每 12 小时及电脑唤醒后检查更新。发现新版本后应用进入强制更新页，期间不能使用账号与资料功能；用户可下载更新并重启安装。检查或下载失败时会保留重试和 Release 页面入口。首次检查 GitHub 失败则允许继续使用。
 
 v0.1.1 及更早版本未包含强制更新门禁，因此不能通过服务端远程锁定这些旧客户端；首次升级到 v0.1.2 仍须在旧版更新提示中完成安装。安装 v0.1.2 后，后续被发现的新版会强制完成更新才能继续使用。便携版始终需要用户手动下载 ZIP 并替换整个应用目录。
 
@@ -18,7 +18,9 @@ Windows 安装包目前未进行 Authenticode 代码签名。自动更新通过 
 4. 在账号设置中配置每日签到。自动签到只在应用运行、系统未休眠时执行；下次启动或唤醒后检查当天到期任务。
 5. 在“数据与设置 → 余额探测”统一开启只读余额探测并设置 6 至 168 小时周期；探测复用账号的网页登录会话，失败账号每小时重试，设置和结果会包含在加密备份及全部信息 JSON 中。
 
-也可在侧栏打开“公益站目录”，刷新目录、复制隐藏的邀请入口或 API 地址，或一键创建中转站。目录由仓库根目录的公开 `community-sites.json` 维护；提交 JSON 文件后客户端会在启动时或手动刷新时读取，无需为目录变更发版。离线时使用本地缓存或内置目录。
+也可在工作台上方打开“公益站目录”，刷新目录、复制隐藏的邀请入口或 API 地址，或一键创建中转站。目录由仓库根目录的公开 `community-sites.json` 维护；提交 JSON 文件后客户端会在启动时或手动刷新时读取，无需为目录变更发版。离线时使用本地缓存或内置目录。
+
+中转站顶部蓝色区域集中显示 API 地址、官网、复制与账号登录入口。余额及合计四舍五入显示整数，原始余额、汇总计算和导出保留完整精度。
 
 ## macOS 与 Windows 迁移
 
@@ -68,7 +70,7 @@ npm run build:win
 
 `npm run smoke` 使用临时资料和本机合成门户，验证主窗口 IPC、账号 Cookie 隔离、登录填写、同步、单次签到、Key 表单及 860px 窗口布局；不会读取已有 macOS 或 Windows 账号资料。Windows 上还使用真实 DPAPI 本地存储，macOS 上使用测试凭据适配器以避免访问系统钥匙串。
 
-`build:win` 输出 `dist/APIAccountHub-0.1.8-windows-x64.zip`，可以从 macOS 交叉构建。macOS 上可用 `node scripts/verify-package.cjs --portable-only` 校验便携包；Windows 上还可生成带更新元数据的 NSIS 安装包：
+`build:win` 输出 `dist/APIAccountHub-0.1.9-windows-x64.zip`，可以从 macOS 交叉构建。macOS 上可用 `node scripts/verify-package.cjs --portable-only` 校验便携包；Windows 上还可生成带更新元数据的 NSIS 安装包：
 
 ```powershell
 npm run build:installer

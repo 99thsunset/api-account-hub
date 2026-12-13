@@ -113,8 +113,21 @@ body.update-required main { min-height: 100vh; display: grid; place-items: cente
 .provider-card-address button { min-height: 27px; padding: 3px 6px; font-size: 10px; }
 .provider-card-footer { display: flex; flex-direction: column; gap: 4px; border-top: 1px solid var(--line); padding-top: 9px; color: var(--muted); font-size: 10px; }
 .provider-card-footer span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.provider-info { max-width: 900px; margin: 0 0 22px; background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 18px 20px; }
-.provider-info h2 { font-size: 16px; margin-bottom: 8px; }
+.provider-banner { max-width: 1280px; margin: 0 auto 22px; padding: 24px; border-radius: 10px; background: var(--accent); color: #fff; }
+.provider-banner .page-header { margin-bottom: 18px; }
+.provider-banner .page-header p { color: #ffffffcc; }
+.provider-banner button, .provider-login-menu>summary { background: #ffffff14; border-color: #ffffff55; color: #fff; }
+.provider-banner button:hover, .provider-login-menu>summary:hover { background: #ffffff29; }
+.provider-banner button.primary { background: #fff; color: var(--accent); border-color: #fff; }
+.provider-banner button.primary:hover { background: #e9f0fc; }
+.provider-info { min-width: 0; }
+.provider-info .provider-address-row { border-color: #ffffff40; }
+.provider-info .provider-address-row>span { color: #ffffffcc; }
+.provider-login-menu { position: relative; }
+.provider-login-menu>summary { cursor: pointer; border: 1px solid #ffffff55; border-radius: 7px; padding: 5px 9px; font-size: 12px; white-space: nowrap; }
+.provider-login-menu .menu-actions { position: absolute; z-index: 2; right: 0; top: 100%; margin-top: 6px; min-width: 160px; max-width: 260px; max-height: 240px; overflow-y: auto; display: flex; flex-direction: column; gap: 4px; padding: 6px; border: 1px solid var(--line); border-radius: 7px; background: var(--surface); box-shadow: 0 8px 24px #20334c26; }
+.provider-login-menu .menu-actions button { color: var(--ink); white-space: normal; overflow-wrap: anywhere; text-align: left; justify-content: flex-start; }
+.provider-login-menu .menu-actions button:hover { background: var(--accent-soft); }
 .provider-address-row { display: grid; grid-template-columns: 124px minmax(0, 1fr) auto; align-items: center; gap: 12px; padding: 10px 0; border-top: 1px solid var(--line); }
 .provider-address-row>span { color: var(--muted); font-size: 12px; }
 .provider-address-row code { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 12px "Cascadia Code", Consolas, monospace; }

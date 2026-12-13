@@ -26,7 +26,7 @@ final class BalanceSummaryTests: XCTestCase {
             ProviderAccount(name: "四", balance: "", balanceUnit: "USD")
         ]
 
-        XCTAssertEqual(BalanceSummary.text(for: accounts), "5.25")
+        XCTAssertEqual(BalanceSummary.text(for: accounts), "5")
     }
 
     func testTextShowsEachUnitAndEmptyState() {
@@ -38,5 +38,20 @@ final class BalanceSummaryTests: XCTestCase {
             "CNY 20 · USD 10"
         )
         XCTAssertEqual(BalanceSummary.text(for: []), "暂无余额数据")
+    }
+
+    func testDisplayRoundsToIntegersWithoutLosingStoredPrecision() {
+        for (source, expected) in [
+            ("8493.561124", "8494"), ("4196.3498799", "4196"),
+            ("12.5", "13"), ("-12.5", "-13"), ("-0.1", "0"),
+            ("9007199254740993.5", "9007199254740994"), ("1.25e2", "125"),
+            ("未同步", "未同步")
+        ] {
+            XCTAssertEqual(BalanceSummary.formattedValue(source), expected, source)
+        }
+        let accounts = [ProviderAccount(name: "一", balance: "0.4"), ProviderAccount(name: "二", balance: "0.4")]
+        XCTAssertEqual(BalanceSummary.totals(in: accounts).first?.value, Decimal(string: "0.8"))
+        XCTAssertEqual(BalanceSummary.text(for: accounts), "1")
+        XCTAssertEqual(accounts.first?.balance, "0.4")
     }
 }
