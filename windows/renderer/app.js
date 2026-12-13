@@ -185,13 +185,13 @@ function accountSection(p, a) {
     : ['failed', 'needsLogin', 'needsGitHubCredentials'].includes(record?.status) ? 'error' : record ? 'warning' : '';
   return `<details class="account" data-account-panel="${a.id}"${closedAccounts.has(a.id) ? '' : ' open'}><summary><div class="account-title"><h2>${e(a.name)}</h2><span>${a.keys.length} 个 Key</span></div><span class="badge ${running ? 'busy' : badgeClass}">${e(running || statusText[record?.status] || '尚未签到')}</span></summary><div class="account-body">
     <div class="account-meta"><span>登录账号 <strong>${e(a.loginUsername || '未设置')}</strong></span><span>余额 <strong>${e(a.balance ?? '未同步')}${a.balanceUnit ? ` ${e(a.balanceUnit)}` : ''}</strong></span><span>站点模型 <strong>${a.syncedModels.length}</strong></span></div>
-    <div class="account-toolbar"><div class="actions">${button('openPortal', icon('globe') + '网页登录', ids, '', !!running)}${button('sync', icon('refresh') + '同步数据', ids, '', !!running)}${button('checkIn', icon('check') + '签到', ids, '', !!running)}</div><div class="actions">${button('copyUsername', '复制账号', ids, 'small quiet', !a.loginUsername)}${button('copyPassword', '复制密码', ids, 'small quiet', !a.hasLoginPassword)}${button('editAccount', '账号设置', ids, 'small', busy())}</div></div>
+    <div class="account-toolbar"><div class="actions">${button('openPortal', icon('globe') + '网页登录', ids, '', !!running)}${button('sync', icon('refresh') + '同步数据', ids, '', !!running)}${button('probeBalance', '探测余额', ids, '', !!running)}${button('checkIn', icon('check') + '签到', ids, '', !!running)}</div><div class="actions">${button('copyUsername', '复制账号', ids, 'small quiet', !a.loginUsername)}${button('copyPassword', '复制密码', ids, 'small quiet', !a.hasLoginPassword)}${button('editAccount', '账号设置', ids, 'small', busy())}</div></div>
     <div class="key-controls"><label class="search">${icon('search')}<input type="search" placeholder="按 Key 名称搜索" aria-label="${e(a.name)}的 Key 搜索" data-key-search="${a.id}" data-focus="search-${a.id}" value="${e(filter.search)}"></label><select aria-label="按 Key 状态筛选" data-key-filter="${a.id}" data-focus="filter-${a.id}"><option value="all"${filter.enabled === 'all' ? ' selected' : ''}>全部状态</option><option value="enabled"${filter.enabled === 'enabled' ? ' selected' : ''}>仅已启用</option><option value="disabled"${filter.enabled === 'disabled' ? ' selected' : ''}>仅已停用</option></select><div class="actions">${button('batchProbe', '测试选中 Key', ids, 'small', !a.keys.some((k) => selectedKeys.has(k.id)) || busy())}${button('addKey', icon('plus') + '添加 Key', ids, 'small primary', busy())}</div></div>
     ${keys.length ? `<div class="table-wrap"><table><thead><tr><th><input type="checkbox" aria-label="选择当前可见的全部 Key" data-select-all="${a.id}"${keys.every((k) => selectedKeys.has(k.id)) ? ' checked' : ''}></th><th>名称 / 密钥</th><th>状态</th><th>最近测试</th><th>操作</th></tr></thead><tbody>${keys.map((k) => keyRow(p, a, k)).join('')}</tbody></table></div>`
       : `<div class="inline-empty">${a.keys.length ? '没有匹配的 Key，请调整搜索或筛选。' : '还没有 API Key。可以手动添加，也可以登录官网后同步。'}</div>`}
     ${a.keys.some((k) => k.availableModels.length) ? `<details class="key-models"><summary>查看各 Key 的可用模型</summary>${a.keys.filter((k) => k.availableModels.length).map((k) => `<p class="helper">${e(k.name)} · ${k.availableModels.length} 个模型</p>${modelTags(k.availableModels)}`).join('')}</details>` : ''}
     ${a.syncedModels.length ? `<details class="key-models"><summary>站点模型目录 · ${a.syncedModels.length} 个模型</summary>${modelTags(a.syncedModels)}</details>` : ''}
-    <div class="account-footer">最近同步：${date(a.lastSyncedAt)}<span> · </span>${a.checkInSettings?.isEnabled ? `每日 ${String(a.checkInSettings.hour).padStart(2, '0')}:${String(a.checkInSettings.minute).padStart(2, '0')} 自动签到` : '自动签到未开启'}${record ? ` · 最近签到尝试：${date(record.attemptedAt)}` : ''}</div>
+    <div class="account-footer">最近同步：${date(a.lastSyncedAt)}<span> · </span>${a.checkInSettings?.isEnabled ? `每日 ${String(a.checkInSettings.hour).padStart(2, '0')}:${String(a.checkInSettings.minute).padStart(2, '0')} 自动签到` : '自动签到未开启'}${record ? ` · 最近签到尝试：${date(record.attemptedAt)}` : ''}${a.balanceProbeRecord ? ` · 余额${a.balanceProbeRecord.status === 'succeeded' ? '探测成功' : a.balanceProbeRecord.status === 'inProgress' ? (running ? '正在探测' : '探测中断') : '探测失败'}：${date(a.balanceProbeRecord.attemptedAt)}` : ''}${a.balanceProbeRecord?.message ? `<div class="probe-message">${e(a.balanceProbeRecord.message)}</div>` : ''}</div>
   </div></details>`;
 }
 
@@ -203,6 +203,7 @@ function keyRow(p, a, k) {
 
 function settings() {
   const update = state.update || { phase: 'portable', currentVersion: state.version };
+  const balanceProbe = state.balanceProbeSettings || { isEnabled: false, intervalHours: 24 };
   const updateStatus = {
     idle: '已开启自动检查，将在启动后检查并每 12 小时重试。',
     checking: '正在检查 GitHub 上的 Windows 版本…',
@@ -224,11 +225,12 @@ function settings() {
       ? button('openWindowsRelease', `下载便携版 ${e(update.availableVersion)}`, '', 'primary')
       : button('checkForUpdates', update.phase === 'checking' ? '正在检查…' : '检查更新', '', '', ['checking', 'downloading', 'installing'].includes(update.phase));
   return header('数据与设置', '备份、迁移和本机运行设置。')
-    + `<section class="settings-section"><h2>软件更新</h2><p>当前版本 ${e(update.currentVersion || state.version || '0.1.3')} · ${updateStatus}</p>${updateActions}<p class="helper">应用会在启动时立即检查、每 12 小时复查，并在电脑唤醒后补查。发现新版后必须完成更新才能继续使用；便携版需替换整个应用文件夹。需要网络连接 GitHub。</p></section>`
+    + `<section class="settings-section"><h2>软件更新</h2><p>当前版本 ${e(update.currentVersion || state.version || '0.1.4')} · ${updateStatus}</p>${updateActions}<p class="helper">应用会在启动时立即检查、每 12 小时复查，并在电脑唤醒后补查。发现新版后必须完成更新才能继续使用；便携版需替换整个应用文件夹。需要网络连接 GitHub。</p></section>`
     + `<section class="settings-section"><h2>加密备份与恢复</h2><p>备份包含全部站点、账号、API Key 和登录凭据，使用独立密码加密。Windows 与 macOS 版本可以互相恢复加密备份。网页登录会话需要重新登录。</p><div class="actions">${button('backup', icon('shield') + '创建加密备份')}${button('restore', '恢复加密备份', '', '', busy())}</div></section>
     <section class="settings-section"><h2>导出资料</h2><p>导出全部信息为 JSON，包含登录密码、GitHub 密码、TOTP 密钥和 API Key 的明文值。用于迁移或自行处理，请将文件保存在可信位置。</p>${button('exportAll', '导出全部信息')}</section>
+    <section class="settings-section"><h2>余额探测</h2><p>使用每个账号的独立网页登录会话，只读取账户余额，不同步或修改 API Key。定时任务会在应用运行且电脑唤醒时执行。</p><label class="check-label"><input type="checkbox" id="balanceProbeEnabled"${balanceProbe.isEnabled ? ' checked' : ''}><span>开启定时余额探测</span></label><label class="form-field probe-interval">探测周期<select id="balanceProbeInterval">${[6, 12, 24, 48, 72, 168].map((hours) => `<option value="${hours}"${balanceProbe.intervalHours === hours ? ' selected' : ''}>每 ${hours} 小时</option>`).join('')}</select></label><div class="actions">${button('saveBalanceProbeSettings', '保存探测设置', '', 'primary')}${button('probeAllBalances', '立即探测全部账号')}</div></section>
     <section class="settings-section"><h2>启动与自动签到</h2><p>开启账号的每日签到后，应用会在运行期间检查到期任务。电脑休眠或应用退出时暂停，重新启动或唤醒后补执行当天任务。</p><label class="check-label"><input type="checkbox" id="launchAtLogin"${state.launchAtLogin ? ' checked' : ''}${state.platform !== 'win32' ? ' disabled' : ''}><span>登录 Windows 时启动<span class="helper">便携版请将应用文件夹保存在固定位置。</span></span></label></section>
-    <section class="settings-section"><h2>本地数据</h2><p>Windows 使用当前用户的系统凭据保护机制加密本地资料。请使用加密备份在其他电脑或用户之间迁移。</p><code>${e(state.dataDirectory || '')}</code><p class="helper">API 账号聚合 ${e(state.version || '0.1.3')} · Windows 64 位</p></section>`;
+    <section class="settings-section"><h2>本地数据</h2><p>Windows 使用当前用户的系统凭据保护机制加密本地资料。请使用加密备份在其他电脑或用户之间迁移。</p><code>${e(state.dataDirectory || '')}</code><p class="helper">API 账号聚合 ${e(state.version || '0.1.4')} · Windows 64 位</p></section>`;
 }
 
 function updateBanner() {
@@ -359,6 +361,11 @@ const handlers = {
   deleteProvider: (ids) => confirmDelete('deleteProvider', ids), deleteAccount: (ids) => confirmDelete('deleteAccount', ids), deleteKey: (ids) => confirmDelete('deleteKey', ids),
   closeDialog: () => { if (batchRunning) { batchStop = true; notice('已请求停止，当前账号完成后不再执行后续项。'); } else $('#editor').close(); },
   openPortal: (ids) => invoke('openPortal', ids), sync: (ids) => invoke('sync', ids), checkIn: (ids) => invoke('checkIn', ids), probe: (ids) => invoke('probe', ids),
+  probeBalance: (ids) => invoke('probeBalance', ids), probeAllBalances: () => invoke('probeAllBalances'),
+  saveBalanceProbeSettings: () => invoke('updateBalanceProbeSettings', {
+    isEnabled: $('#balanceProbeEnabled').checked,
+    intervalHours: Number($('#balanceProbeInterval').value)
+  }),
   checkForUpdates: () => invoke('checkForUpdates'), downloadUpdate: () => invoke('downloadUpdate'),
   installUpdate: () => invoke('installUpdate'), openWindowsRelease: () => invoke('openWindowsRelease'),
   copyAddress: (ids) => invoke('copy', { ...ids, kind: 'apiAddress' }), copyUsername: (ids) => invoke('copy', { ...ids, kind: 'username' }),

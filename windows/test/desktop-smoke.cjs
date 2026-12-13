@@ -106,6 +106,11 @@ module.exports = async function desktopSmoke({ mainWindow, browsers, store, acti
     assert.equal(store.data.providers[0].accounts[0].keys.length, 2);
     assert.equal(store.data.providers[0].accounts[0].balance, '12.5');
     assert.deepEqual(store.data.providers[0].accounts[0].syncedModels, ['example-model-a', 'example-model-b']);
+    const lastSyncedAt = store.data.providers[0].accounts[0].lastSyncedAt;
+    const balanceProbe = await action('probeBalance', ids);
+    assert.equal(balanceProbe.balance.value, '12.5');
+    assert.equal(store.data.providers[0].accounts[0].balanceProbeRecord.status, 'succeeded');
+    assert.equal(store.data.providers[0].accounts[0].lastSyncedAt, lastSyncedAt);
     const checkIn = await action('checkIn', ids);
     assert.equal(checkIn.status, 'succeeded');
     const repeated = await action('checkIn', ids);
@@ -145,8 +150,14 @@ module.exports = async function desktopSmoke({ mainWindow, browsers, store, acti
     assert.equal(communityProvider.websiteURL, 'https://xingchiapi.com');
     assert.equal(communityProvider.baseURL, 'https://api.xingchiapi.com');
     assert.equal(await evaluate("document.querySelector('main h1').innerText === 'xingchiapi.com'"), true);
+    await bridge('updateBalanceProbeSettings', { isEnabled: false, intervalHours: 48 });
+    await evaluate("document.querySelector('#settingsNav').click()");
+    await settle();
+    assert.equal(await evaluate("!document.querySelector('#balanceProbeEnabled').checked && document.querySelector('#balanceProbeInterval').value === '48'"), true);
+    await capture('settings.png');
     console.log('SMOKE_RESULT', JSON.stringify({ ipcCRUD: true, rendererIsolation: true, portalIsolation: true, accountCookieIsolation: true,
-      originAutofillManualSubmit: true, authenticatedPortalSync: true, singleCheckInSubmission: true, keyForm: true,
+      originAutofillManualSubmit: true, authenticatedPortalSync: true, readOnlyBalanceProbe: true,
+      singleCheckInSubmission: true, keyForm: true, balanceProbeSettings: true,
       compactLayout: true, emptyBatchRecoverable: true, communitySiteDirectory: true, quickProviderCreation: true,
       runtime: process.platform, screenshotDirectory: directory }));
   } finally { server.closeAllConnections(); await new Promise((resolve) => server.close(resolve)); }

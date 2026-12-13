@@ -56,7 +56,25 @@ class Store {
       for (const k of a.keys) k.hasSecret = !!this.secret(k.id);
     }
     return { providers, communitySites: structuredClone(this.data.communitySites),
+      balanceProbeSettings: structuredClone(this.data.balanceProbeSettings),
       summary: d.summary(providers, this.data.communitySites) };
+  }
+
+  updateBalanceProbeSettings(value) {
+    const settings = d.balanceProbeSettings(value);
+    this.transaction((next) => { next.balanceProbeSettings = settings; });
+    return settings;
+  }
+
+  updateBalanceProbe(providerID, accountID, record, balance) {
+    this.transaction((next) => {
+      const account = this.find(providerID, accountID, null, next).account;
+      account.balanceProbeRecord = { ...record };
+      if (balance) {
+        account.balance = balance.value;
+        account.balanceUnit = balance.unit;
+      }
+    });
   }
 
   find(providerID, accountID, keyID, data = this.data) {

@@ -72,3 +72,43 @@ test('余额刷新失败时报告未读取，不会使用缓存成功响应伪�
   assert.equal(payload.balance, undefined);
   assert.equal(payload.failures.some((message) => message.startsWith('余额未读取')), true);
 });
+
+test('定时余额探测只读取同源账户余额并沿用 New API 金额换算', async () => {
+  const fixture = harness([], {
+    '/api/status': status,
+    '/api/user/self': { success: true, data: { quota: 6375000 } }
+  });
+
+  const balance = await fixture.browser.probeBalance('provider', 'account');
+
+  assert.deepEqual(balance, { value: '12.75', unit: 'USD' });
+  assert.equal(fixture.calls.includes('/api/user/self'), true);
+  assert.equal(fixture.cleared(), true);
+});
+
+test('余额探测把登录失效明确交给用户处理', async () => {
+  const fixture = harness([], {
+    '/api/status': status,
+    '/api/user/self': new Error('HTTP 401')
+  });
+
+  await assert.rejects(fixture.browser.probeBalance('provider', 'account'), /HTTP 401\/403.*重新登录/);
+});
+
+test('余额探测忽略包含余额字段的名单、签到和写入接口', async () => {
+  const fixture = harness([
+    { path: '/api/users', body: JSON.stringify({ data: [{ balance: 999 }] }) },
+    { path: '/api/check-in', body: JSON.stringify({ balance: 999 }) },
+    { path: '/api/user/update', body: JSON.stringify({ balance: 999 }) }
+  ], {
+    '/api/status': status,
+    '/api/v1/user/profile': { success: true, data: { balance: 12.75 } }
+  });
+
+  const result = await fixture.browser.probeBalance('provider', 'account');
+
+  assert.deepEqual(result, { value: '12.75', unit: '' });
+  assert.equal(fixture.calls.includes('/api/users'), false);
+  assert.equal(fixture.calls.includes('/api/check-in'), false);
+  assert.equal(fixture.calls.includes('/api/user/update'), false);
+});

@@ -123,6 +123,19 @@ class PortalBrowsers {
     }
   }
 
+  async quotaConversion(entry, websiteURL) {
+    const prefix = new URL(websiteURL).pathname.replace(/\/$/, '');
+    const endpoints = [...new Set(prefix ? [prefix + '/api/status', '/api/status'] : ['/api/status'])];
+    for (const endpoint of endpoints) {
+      try {
+        const status = await this.evaluate(entry, `window.__iApiWindowsSync.request(${JSON.stringify(endpoint)},false)`);
+        const conversion = parser.quotaConversion(status);
+        if (conversion !== null) return conversion;
+      } catch { /* Sites without quota conversion keep their original balance unit. */ }
+    }
+    return null;
+  }
+
   async sync(providerID, accountID) {
     const entry = await this.open(providerID, accountID, true);
     if (new URL(entry.window.webContents.getURL()).origin !== entry.origin) throw new Error('请返回服务商官网页面后再同步。');
@@ -130,20 +143,13 @@ class PortalBrowsers {
     const settings = provider.syncSettings || d.syncSettings();
     const captured = (await this.evaluate(entry, 'window.__iApiWindowsSync?.captured() || []')).reverse();
     const payload = { failures: [] };
-    const prefix = new URL(provider.websiteURL).pathname.replace(/\/$/, '');
     const fallbacks = {
       keys: ['/api/v1/keys', '/api/token/?p=0&size=1000'],
       balance: ['/api/v1/user/profile', '/api/v1/auth/me', '/api/user/self'],
       models: ['/api/v1/model-plaza', '/api/user/models', '/api/models']
     };
-    let conversion = null;
-    for (const endpoint of [...new Set(prefix ? [prefix + '/api/status', '/api/status'] : ['/api/status'])]) {
-      try {
-        const status = await this.evaluate(entry, `window.__iApiWindowsSync.request(${JSON.stringify(endpoint)},false)`);
-        conversion = parser.quotaConversion(status);
-        if (conversion !== null) break;
-      } catch { /* Sites without a quota conversion retain their original balance units. */ }
-    }
+    const prefix = new URL(provider.websiteURL).pathname.replace(/\/$/, '');
+    const conversion = await this.quotaConversion(entry, provider.websiteURL);
     for (const category of ['keys', 'balance', 'models']) {
       const configured = settings[`${category}Endpoint`];
       if (!configured) for (const item of captured) {
@@ -175,6 +181,62 @@ class PortalBrowsers {
     if (['keys', 'balance', 'models'].every((key) => payload[key] === undefined)) throw new Error(payload.failures.join('\n'));
     await this.evaluate(entry, 'window.__iApiWindowsSync.clear()');
     return payload;
+  }
+
+  async probeBalance(providerID, accountID) {
+    const entry = await this.open(providerID, accountID, false);
+    const { provider } = this.store.find(providerID, accountID);
+    if (new URL(entry.window.webContents.getURL()).origin !== new URL(provider.websiteURL).origin) {
+      throw new Error('请先在账号的网页登录窗口完成登录，然后重试余额探测。');
+    }
+    const settings = provider.syncSettings || d.syncSettings();
+    const prefix = new URL(provider.websiteURL).pathname.replace(/\/$/, '');
+    const conversion = await this.quotaConversion(entry, provider.websiteURL);
+
+    const captured = (await this.evaluate(entry, 'window.__iApiWindowsSync?.captured() || []')).reverse();
+    const isBalanceRead = (pathname) => /(?:^|\/)(?:balance|quota|wallet|credits?)(?:\/|$)|(?:^|\/)(?:auth\/me|(?:user|account)\/(?:self|info|detail|profile|current))(?:\/|$)/i.test(pathname);
+    const candidates = [];
+    const configured = settings.balanceEndpoint?.trim();
+    if (configured) candidates.push({ endpoint: configured, custom: true });
+    for (const item of captured.slice(0, 64)) {
+      let url;
+      let body;
+      try {
+        url = new URL(item.path, entry.origin);
+        body = JSON.parse(item.body);
+      } catch { continue; /* Captures that are not JSON balance responses are not probe candidates. */ }
+      if (url.origin !== entry.origin || !/\/api\//i.test(url.pathname)
+        || /(?:key|token|model|credential|secret|login|logout|sign.?in|session|oauth|password|captcha|refresh|delete|remove|reset|redeem|claim|check.?in|transfer|withdraw|recharge|update|edit|create)/i.test(url.pathname)
+        || !isBalanceRead(url.pathname) || !parser.balance(body)) continue;
+      candidates.push({ endpoint: url.pathname, custom: false });
+    }
+    const known = ['/api/v1/user/profile', '/api/v1/auth/me', '/api/user/self', '/api/user/info'];
+    for (const path of known) for (const endpoint of prefix ? [prefix + path, path] : [path]) {
+      candidates.push({ endpoint, custom: false });
+    }
+
+    const seen = new Set();
+    let authenticationFailed = false;
+    for (const candidate of candidates) {
+      if (seen.has(candidate.endpoint)) continue;
+      seen.add(candidate.endpoint);
+      try {
+        const body = await this.evaluate(entry,
+          `window.__iApiWindowsSync.request(${JSON.stringify(candidate.endpoint)},false)`);
+        const balance = parser.parse('balance', body, settings, candidate.custom, {
+          endpoint: candidate.endpoint,
+          quotaConversion: conversion
+        });
+        if (balance) {
+          await this.evaluate(entry, 'window.__iApiWindowsSync.clear()');
+          return balance;
+        }
+      } catch (error) {
+        if (/HTTP (?:401|403)\b/.test(error.message || '')) authenticationFailed = true;
+      }
+    }
+    if (authenticationFailed) throw new Error('余额接口返回 HTTP 401/403，请在账号网页登录窗口重新登录后重试。');
+    throw new Error('余额未读取：请确认账号已登录，或在站点同步设置中填写余额接口。');
   }
 
   async checkIn(providerID, accountID) {

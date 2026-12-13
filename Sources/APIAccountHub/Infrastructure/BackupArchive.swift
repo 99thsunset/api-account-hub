@@ -12,6 +12,7 @@ struct AccountHubBackupSnapshot: Codable, Sendable {
     var version: Int
     var createdAt: Date
     var providers: [RelayProvider]
+    var balanceProbeSettings: BalanceProbeSettings
     var communitySites: [CommunitySite]
     var credentials: [BackupCredential]
 
@@ -19,12 +20,14 @@ struct AccountHubBackupSnapshot: Codable, Sendable {
         version: Int,
         createdAt: Date,
         providers: [RelayProvider],
+        balanceProbeSettings: BalanceProbeSettings = BalanceProbeSettings(),
         communitySites: [CommunitySite] = [],
         credentials: [BackupCredential]
     ) {
         self.version = version
         self.createdAt = createdAt
         self.providers = providers
+        self.balanceProbeSettings = balanceProbeSettings
         self.communitySites = communitySites
         self.credentials = credentials
     }
@@ -33,6 +36,7 @@ struct AccountHubBackupSnapshot: Codable, Sendable {
         case version
         case createdAt
         case providers
+        case balanceProbeSettings
         case communitySites
         case credentials
     }
@@ -42,6 +46,8 @@ struct AccountHubBackupSnapshot: Codable, Sendable {
         version = try container.decode(Int.self, forKey: .version)
         createdAt = try container.decode(Date.self, forKey: .createdAt)
         providers = try container.decode([RelayProvider].self, forKey: .providers)
+        balanceProbeSettings = try container.decodeIfPresent(BalanceProbeSettings.self, forKey: .balanceProbeSettings)
+            ?? BalanceProbeSettings()
         communitySites = try container.decodeIfPresent([CommunitySite].self, forKey: .communitySites) ?? []
         credentials = try container.decode([BackupCredential].self, forKey: .credentials)
     }
@@ -170,6 +176,9 @@ enum BackupArchive {
     private static func validate(_ snapshot: AccountHubBackupSnapshot) throws {
         guard snapshot.version == version else {
             throw BackupArchiveError.unsupportedVersion
+        }
+        guard (try? snapshot.balanceProbeSettings.validated()) != nil else {
+            throw BackupArchiveError.invalidContents
         }
         guard snapshot.providers.count <= 1_000 else {
             throw BackupArchiveError.invalidContents

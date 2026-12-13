@@ -116,6 +116,45 @@ test('每日领取余额已满状态可持久化，且不记为今日领取完�
   assert.equal(d.sameDay(record.completedAt), false);
 });
 
+test('全局余额探测周期校验并按成功周期、失败重试间隔判断到期', () => {
+  const start = new Date('2026-12-13T00:00:00Z');
+  const settings = d.balanceProbeSettings({ isEnabled: true, intervalHours: 24 });
+  assert.equal(d.balanceProbeDue(settings, null, start), true);
+  assert.equal(d.balanceProbeDue(settings, { attemptedAt: d.now(), status: 'succeeded' }, start), false);
+
+  const prior = (start.getTime() - 23 * 60 * 60 * 1000 - 1) / 1000 - 978307200;
+  assert.equal(d.balanceProbeDue(settings, { attemptedAt: prior, status: 'succeeded' }, start), false);
+  assert.equal(d.balanceProbeDue(settings, { attemptedAt: prior - 3600, status: 'succeeded' }, start), true);
+
+  const failedAt = d.now() - 3599;
+  assert.equal(d.balanceProbeDue(settings, { attemptedAt: failedAt, status: 'failed' }, new Date()), false);
+  assert.equal(d.balanceProbeDue(settings, { attemptedAt: failedAt - 2, status: 'failed' }, new Date()), true);
+  assert.equal(d.balanceProbeDue(d.balanceProbeSettings(), null, start), false);
+  assert.throws(() => d.balanceProbeSettings({ intervalHours: 0 }));
+  assert.throws(() => d.balanceProbeSettings({ intervalHours: 169 }));
+});
+
+test('余额探测设置、最近结果和账号余额在本机资料中持久化', (t) => {
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'iapi-balance-probe-test-'));
+  t.after(() => fs.rmSync(directory, { recursive: true, force: true }));
+  const encryption = vault();
+  const store = new Store(directory, encryption);
+  const source = fixture();
+  store.commit(source);
+  const provider = store.data.providers[0];
+  const account = provider.accounts[0];
+  const settings = { isEnabled: true, intervalHours: 48 };
+
+  store.updateBalanceProbeSettings(settings);
+  const attemptedAt = d.now();
+  store.updateBalanceProbe(provider.id, account.id, { attemptedAt, status: 'succeeded' }, { value: '12.75', unit: 'USD' });
+  const restored = new Store(directory, encryption);
+  assert.deepEqual(restored.data.balanceProbeSettings, settings);
+  assert.equal(restored.data.providers[0].accounts[0].balance, '12.75');
+  assert.deepEqual(restored.data.providers[0].accounts[0].balanceProbeRecord, { attemptedAt, status: 'succeeded' });
+  assert.equal(restored.data.providers[0].accounts[0].keys.length, 1);
+});
+
 test('本地资料加密、查询不返回明文、删除账号会删除关联凭据', (t) => {
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'iapi-store-test-'));
   t.after(() => fs.rmSync(directory, { recursive: true, force: true }));

@@ -118,6 +118,7 @@ struct ProviderAccount: Identifiable, Codable, Equatable, Sendable {
     var balanceUnit: String?
     var syncedModels: [String]
     var lastSyncedAt: Date?
+    var balanceProbeRecord: BalanceProbeRecord?
     var checkInSettings: AccountCheckInSettings?
     var checkInRecord: AccountCheckInRecord?
     var agentRouterGitHubSettings: AgentRouterGitHubSettings?
@@ -132,6 +133,7 @@ struct ProviderAccount: Identifiable, Codable, Equatable, Sendable {
         balanceUnit: String? = nil,
         syncedModels: [String] = [],
         lastSyncedAt: Date? = nil,
+        balanceProbeRecord: BalanceProbeRecord? = nil,
         checkInSettings: AccountCheckInSettings? = nil,
         checkInRecord: AccountCheckInRecord? = nil,
         agentRouterGitHubSettings: AgentRouterGitHubSettings? = nil,
@@ -145,6 +147,7 @@ struct ProviderAccount: Identifiable, Codable, Equatable, Sendable {
         self.balanceUnit = balanceUnit
         self.syncedModels = syncedModels
         self.lastSyncedAt = lastSyncedAt
+        self.balanceProbeRecord = balanceProbeRecord
         self.checkInSettings = checkInSettings
         self.checkInRecord = checkInRecord
         self.agentRouterGitHubSettings = agentRouterGitHubSettings
@@ -160,6 +163,7 @@ struct ProviderAccount: Identifiable, Codable, Equatable, Sendable {
         case balanceUnit
         case syncedModels
         case lastSyncedAt
+        case balanceProbeRecord
         case checkInSettings
         case checkInRecord
         case agentRouterGitHubSettings
@@ -176,6 +180,7 @@ struct ProviderAccount: Identifiable, Codable, Equatable, Sendable {
         balanceUnit = try container.decodeIfPresent(String.self, forKey: .balanceUnit)
         syncedModels = try container.decodeIfPresent([String].self, forKey: .syncedModels) ?? []
         lastSyncedAt = try container.decodeIfPresent(Date.self, forKey: .lastSyncedAt)
+        balanceProbeRecord = try container.decodeIfPresent(BalanceProbeRecord.self, forKey: .balanceProbeRecord)
         checkInSettings = try container.decodeIfPresent(AccountCheckInSettings.self, forKey: .checkInSettings)
         checkInRecord = try container.decodeIfPresent(AccountCheckInRecord.self, forKey: .checkInRecord)
         agentRouterGitHubSettings = try container.decodeIfPresent(AgentRouterGitHubSettings.self, forKey: .agentRouterGitHubSettings)

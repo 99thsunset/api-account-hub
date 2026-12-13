@@ -78,6 +78,66 @@ enum PortalSyncPathClassifier {
 
 @MainActor
 enum PortalSyncService {
+    static func fetchBalance(
+        using webView: WKWebView,
+        websiteURL: String,
+        settings: PortalSyncSettings
+    ) async throws -> SyncedBalance {
+        let websiteOrigin = try EndpointAddress.normalizedOrigin(websiteURL)
+        guard let currentURL = webView.url?.absoluteString,
+              (try? EndpointAddress.normalizedOrigin(currentURL)) == websiteOrigin else {
+            throw PortalSyncError.requestFailed("请先在账号的网页登录窗口完成登录，然后重试余额探测。")
+        }
+
+        var responses = try await request(
+            statusEndpoints(websiteURL: websiteURL),
+            websiteOrigin: websiteOrigin,
+            using: webView
+        )
+        let configuredEndpoint = settings.balanceEndpoint.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !configuredEndpoint.isEmpty {
+            var endpoints = ["balance": configuredEndpoint]
+            endpoints.merge(statusEndpoints(websiteURL: websiteURL)) { current, _ in current }
+            let configuredResponses = try await request(endpoints, websiteOrigin: websiteOrigin, using: webView)
+            responses.merge(configuredResponses) { _, configured in configured }
+            let configured = configuredPayload(
+                from: configuredResponses,
+                endpoints: ["balance": configuredEndpoint],
+                settings: settings
+            )
+            if let balance = configured.balance { return balance }
+        }
+
+        var discovered = try await discoverEndpoints(websiteOrigin: websiteOrigin, using: webView)
+        discovered.balance = discovered.balance.filter(isReadOnlyBalanceEndpoint)
+        var endpoints = automaticEndpoints(
+            websiteURL: websiteURL,
+            discovered: discovered,
+            categories: ["balance"]
+        )
+        endpoints.merge(automaticEndpoints(
+            websiteURL: websiteURL,
+            discovered: DiscoveredPortalEndpoints(keys: [], balance: [], models: [], managementPages: []),
+            categories: ["balance"]
+        )) { current, _ in current }
+        let automaticResponses = try await request(endpoints, websiteOrigin: websiteOrigin, using: webView)
+        responses.merge(automaticResponses) { _, current in current }
+        let payload = automaticPayload(from: responses, discoveredManagementPages: [])
+        guard let balance = payload.balance else {
+            let failure = payload.failures.first(where: { $0.hasPrefix("余额") }) ?? "没有找到可识别的余额接口。"
+            throw PortalSyncError.allEndpointsFailed([failure], nil)
+        }
+        return balance
+    }
+
+    nonisolated static func isReadOnlyBalanceEndpoint(_ endpoint: String) -> Bool {
+        guard let url = URL(string: endpoint),
+              url.path.range(of: #"(?:key|token|model|credential|secret|login|logout|sign.?in|session|oauth|password|captcha|refresh|delete|remove|reset|redeem|claim|check.?in|transfer|withdraw|recharge|update|edit|create)"#,
+                             options: [.regularExpression, .caseInsensitive]) == nil else { return false }
+        return PortalSyncPathClassifier.categories(for: url.path).contains("balance")
+            || url.path.range(of: #"(?:^|/)auth/me/?$"#, options: [.regularExpression, .caseInsensitive]) != nil
+    }
+
     static func fetch(
         using webView: WKWebView,
         websiteURL: String,

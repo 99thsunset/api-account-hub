@@ -2,31 +2,11 @@ import AppKit
 import SwiftUI
 
 enum HubTheme {
-    static let accent = Color(red: 0.16, green: 0.36, blue: 0.78)
-    static let accentLight = Color(red: 0.36, green: 0.57, blue: 0.91)
-    static let canvas = Color(red: 0.95, green: 0.97, blue: 0.99)
-    static let sidebar = Color(red: 0.98, green: 0.99, blue: 1.00)
+    static let accent = Color(red: 0.22, green: 0.37, blue: 0.66)
+    static let canvas = Color(red: 0.96, green: 0.97, blue: 0.98)
+    static let sidebar = Color(red: 0.99, green: 0.99, blue: 1.00)
     static let surface = Color.white
-    static let separator = Color(red: 0.84, green: 0.88, blue: 0.94)
-
-    static let brandGradient = LinearGradient(
-        colors: [
-            Color(red: 0.13, green: 0.34, blue: 0.74),
-            Color(red: 0.31, green: 0.57, blue: 0.90)
-        ],
-        startPoint: .topLeading,
-        endPoint: .bottomTrailing
-    )
-
-    static let heroGradient = LinearGradient(
-        colors: [
-            Color(red: 0.12, green: 0.29, blue: 0.62),
-            Color(red: 0.18, green: 0.43, blue: 0.79),
-            Color(red: 0.37, green: 0.63, blue: 0.91)
-        ],
-        startPoint: .topLeading,
-        endPoint: .bottomTrailing
-    )
+    static let separator = Color(red: 0.87, green: 0.89, blue: 0.92)
 
     @MainActor
     static func scaledFont(

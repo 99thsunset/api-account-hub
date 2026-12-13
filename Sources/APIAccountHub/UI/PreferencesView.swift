@@ -17,6 +17,10 @@ struct PreferencesView: View {
     @State private var launchErrorMessage: String?
     @State private var isBusy = false
     @State private var confirmsRestore = false
+    @State private var balanceProbeEnabled = false
+    @State private var balanceProbeIntervalHours = 24
+    @State private var balanceProbeMessage: String?
+    @State private var balanceProbeError: String?
 
     var body: some View {
         Form {
@@ -64,6 +68,43 @@ struct PreferencesView: View {
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
+            }
+
+            Section("余额探测") {
+                Toggle("开启定时余额探测", isOn: $balanceProbeEnabled)
+                    .disabled(isBusy)
+
+                Picker("探测周期", selection: $balanceProbeIntervalHours) {
+                    ForEach(BalanceProbeSettings.intervalOptions, id: \.self) { hours in
+                        Text("每 \(hours) 小时").tag(hours)
+                    }
+                }
+                .disabled(isBusy)
+
+                Text("探测会复用各账号独立的官网网页登录会话，只读取余额，不改动 API Key。应用运行且 Mac 唤醒时执行；登录启动可帮助它在你登录后运行。")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+
+                HStack {
+                    Button("保存探测设置", action: saveBalanceProbeSettings)
+                        .disabled(isBusy)
+                    Button("立即探测全部账号", action: probeAllBalances)
+                        .disabled(isBusy || !store.probingBalanceAccountIDs.isEmpty || !hasBalanceProbeAccounts)
+                }
+
+                if let balanceProbeMessage {
+                    Label(balanceProbeMessage, systemImage: "checkmark.circle.fill")
+                        .font(.caption)
+                        .foregroundStyle(.green)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                if let balanceProbeError {
+                    Label(balanceProbeError, systemImage: "exclamationmark.circle.fill")
+                        .font(.caption)
+                        .foregroundStyle(.red)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
             }
 
             Section("加密备份") {
@@ -148,6 +189,7 @@ struct PreferencesView: View {
             }
         }
         .formStyle(.grouped)
+        .preferredColorScheme(.light)
         .tint(HubTheme.accent)
         .padding(.top, 8)
         .frame(minWidth: 520, idealWidth: 580, minHeight: 560, idealHeight: 640)
@@ -168,6 +210,10 @@ struct PreferencesView: View {
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
             launchAtLogin.refresh()
         }
+        .onAppear {
+            balanceProbeEnabled = store.balanceProbeSettings.isEnabled
+            balanceProbeIntervalHours = store.balanceProbeSettings.intervalHours
+        }
     }
 
     private var launchAtLoginBinding: Binding<Bool> {
@@ -182,6 +228,49 @@ struct PreferencesView: View {
                 }
             }
         )
+    }
+
+    private func saveBalanceProbeSettings() {
+        do {
+            try store.updateBalanceProbeSettings(BalanceProbeSettings(
+                isEnabled: balanceProbeEnabled,
+                intervalHours: balanceProbeIntervalHours
+            ))
+            balanceProbeMessage = balanceProbeEnabled
+                ? "已开启余额探测，每 \(balanceProbeIntervalHours) 小时检查一次。"
+                : "已关闭定时余额探测。"
+            balanceProbeError = nil
+        } catch {
+            balanceProbeError = error.localizedDescription
+            balanceProbeMessage = nil
+        }
+    }
+
+    private func probeAllBalances() {
+        isBusy = true
+        balanceProbeMessage = nil
+        balanceProbeError = nil
+        Task { @MainActor in
+            defer { isBusy = false }
+            do {
+                let failures = try await store.probeAllBalances()
+                let eligibleCount = store.providers.filter { $0.websiteURL != nil }
+                    .reduce(0) { $0 + $1.accounts.count }
+                let successes = eligibleCount - failures.count
+                if failures.isEmpty {
+                    balanceProbeMessage = "已完成 \(successes) 个账号的余额探测。"
+                } else {
+                    balanceProbeError = "探测完成，\(failures.count) 个账号未成功；\(failures.values.prefix(2).joined(separator: "；"))"
+                    balanceProbeMessage = "成功读取 \(successes) 个账号。"
+                }
+            } catch {
+                balanceProbeError = error.localizedDescription
+            }
+        }
+    }
+
+    private var hasBalanceProbeAccounts: Bool {
+        store.providers.contains { $0.websiteURL != nil && !$0.accounts.isEmpty }
     }
 
     private var appVersion: String {

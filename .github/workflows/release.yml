@@ -24,8 +24,8 @@ jobs:
       - name: Test release feed validation
         run: python3 -m unittest discover -s Tests/ReleaseTests -p 'test_*.py'
 
-      - name: Test macOS check-in behavior
-        run: swift test --filter AccountCheckInTests
+      - name: Test macOS behavior
+        run: swift test
 
       - name: Build the arm64 application
         env:

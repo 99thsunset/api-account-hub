@@ -10,7 +10,10 @@ struct APIAccountHubApp: App {
         WindowGroup {
             ContentView(store: accountStore, updater: updater)
                 .frame(minWidth: 620, minHeight: 420)
-                .task { accountStore.startAutomaticCheckIns() }
+                .task {
+                    accountStore.startAutomaticCheckIns()
+                    accountStore.startAutomaticBalanceProbes()
+                }
         }
         .windowResizability(.contentMinSize)
         .commands {

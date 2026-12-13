@@ -4,9 +4,9 @@
 
 ## 使用
 
-解压 `APIAccountHub-0.1.3-windows-x64.zip` 到固定目录，然后运行 `APIAccountHub.exe`。请保留同一目录内的全部运行时文件，不能单独复制 EXE。便携版会在启动后及每 12 小时检查更新；发现新版本时会锁定主界面并打开对应 Windows Release，需退出应用、替换整个文件夹后重新启动。
+解压 `APIAccountHub-0.1.4-windows-x64.zip` 到固定目录，然后运行 `APIAccountHub.exe`。请保留同一目录内的全部运行时文件，不能单独复制 EXE。便携版会在启动后及每 12 小时检查更新；发现新版本时会锁定主界面并打开对应 Windows Release，需退出应用、替换整个文件夹后重新启动。
 
-也可从 [Windows v0.1.3 Release](https://github.com/99thsunset/api-account-hub/releases/tag/windows-v0.1.3) 下载 `APIAccountHub-0.1.3-windows-x64-setup.exe`，安装到当前 Windows 用户目录。安装版会在启动时、每 12 小时及电脑唤醒后检查更新。发现新版本后应用进入强制更新页，期间不能使用账号与资料功能；用户可下载更新并重启安装。检查或下载失败时会保留重试和 Release 页面入口。首次检查 GitHub 失败则允许继续使用。
+也可从 [Windows v0.1.4 Release](https://github.com/99thsunset/api-account-hub/releases/tag/windows-v0.1.4) 下载 `APIAccountHub-0.1.4-windows-x64-setup.exe`，安装到当前 Windows 用户目录。安装版会在启动时、每 12 小时及电脑唤醒后检查更新。发现新版本后应用进入强制更新页，期间不能使用账号与资料功能；用户可下载更新并重启安装。检查或下载失败时会保留重试和 Release 页面入口。首次检查 GitHub 失败则允许继续使用。
 
 v0.1.1 及更早版本未包含强制更新门禁，因此不能通过服务端远程锁定这些旧客户端；首次升级到 v0.1.2 仍须在旧版更新提示中完成安装。安装 v0.1.2 后，后续被发现的新版会强制完成更新才能继续使用。便携版始终需要用户手动下载 ZIP 并替换整个应用目录。
 
@@ -16,6 +16,7 @@ Windows 安装包目前未进行 Authenticode 代码签名。自动更新通过 
 2. 添加账号，再添加 API Key；也可打开该账号的“网页登录”，登录后点击主窗口或浏览器菜单的“同步数据”。
 3. 使用“测试”检查 `/models`；Key 可搜索、筛选、批量测试、复制、编辑、停用和导出。
 4. 在账号设置中配置每日签到。自动签到只在应用运行、系统未休眠时执行；下次启动或唤醒后检查当天到期任务。
+5. 在“数据与设置 → 余额探测”统一开启定时探测，默认每 24 小时一次，可选 6、12、24、48、72 或 168 小时。探测复用账号的网页登录会话，只更新余额；失败账号每小时重试。启动或唤醒后会补查，设置和结果会随加密备份与全部信息 JSON 导出迁移。
 
 也可在侧栏打开软件预置维护的“公益站目录”，查看邀请入口和 API 调用地址，或一键创建中转站。普通用户不能添加、编辑或删除目录项；目录随软件版本更新，并包含在加密备份与全部信息 JSON 导出中。
 
@@ -36,6 +37,7 @@ node scripts/verify-backup-interop.cjs
 - 登录同步优先解析页面已经成功返回的同源 JSON，再探测已知 Sub2API、New API / One API 接口。支持自定义同源相对接口及 JSON 字段路径。Sub2API Key 分页上限 1000 条，分页失败、结果不完整或合并超过 2 MB 时不写入部分列表。
 - Key 的 `/models` 结果和站点模型目录分开展示；测试超时 15 秒、最大响应 2 MB，拒绝重定向。
 - 手动、每日和可中止的串行批量签到，复用已知平台的签到脚本。每日先保存尝试记录，自动任务当天只尝试一次。结果不确定时提示核对官网，不自动重复提交。
+- 余额探测可手动检查单个账号或全部账号；定时检查仅在应用运行且电脑唤醒时执行，应用退出期间暂停。
 - AgentRouter GitHub 登录支持按账号启用保存的用户名、密码和可选 Base32 TOTP 密钥。确认额度后会自动关闭网页登录窗口；额度未确认或遇到 CAPTCHA、未支持的验证时保留窗口供用户检查和处理。网页登录只允许登记官网和 GitHub；其他第三方 OAuth 域名尚未适配。
 - 加密备份、恢复、单 Key JSON 导出、全部 JSON 导出、登录 Windows 时启动。
 - 登录启动依赖应用所在路径；移动便携版后，应关闭再开启该选项。
@@ -66,7 +68,7 @@ npm run build:win
 
 `npm run smoke` 使用临时资料和本机合成门户，验证主窗口 IPC、账号 Cookie 隔离、登录填写、同步、单次签到、Key 表单及 860px 窗口布局；不会读取已有 macOS 或 Windows 账号资料。Windows 上还使用真实 DPAPI 本地存储，macOS 上使用测试凭据适配器以避免访问系统钥匙串。
 
-`build:win` 输出 `dist/APIAccountHub-0.1.3-windows-x64.zip`，可以从 macOS 交叉构建。Windows 上还可生成带更新元数据的 NSIS 安装包：
+`build:win` 输出 `dist/APIAccountHub-0.1.4-windows-x64.zip`，可以从 macOS 交叉构建。Windows 上还可生成带更新元数据的 NSIS 安装包：
 
 ```powershell
 npm run build:installer

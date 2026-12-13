@@ -6,6 +6,8 @@ import WebKit
 final class AccountStore: ObservableObject {
     @Published private(set) var providers: [RelayProvider] = []
     @Published private(set) var communitySites = CommunitySiteCatalog.sites
+    @Published private(set) var balanceProbeSettings = BalanceProbeSettings()
+    @Published private(set) var probingBalanceAccountIDs: Set<UUID> = []
     @Published private(set) var connectionStates: [UUID: ConnectionState] = [:]
     @Published private(set) var loginPasswordAvailability: [UUID: CredentialAvailability] = [:]
     @Published private(set) var githubPasswordAvailability: [UUID: CredentialAvailability] = [:]
@@ -21,8 +23,12 @@ final class AccountStore: ObservableObject {
     private let secretVault: any SecretVault
     private var probeTasks: [UUID: Task<Void, Never>] = [:]
     private let checkInService: any PortalCheckInPerforming
+    private let balanceProbeService: any PortalBalanceProbing
     private var checkInTasks: [UUID: Task<AccountCheckInResult, Error>] = [:]
     private var automaticCheckInTask: Task<Void, Never>?
+    private var automaticBalanceProbeTask: Task<Void, Never>?
+    private var balanceProbeTasks: [UUID: Task<SyncedBalance, Error>] = [:]
+    private var synchronizingAccountIDs: Set<UUID> = []
     private var batchCheckInTask: Task<Void, Never>?
     private var checkInErrorDates: [UUID: Date] = [:]
     private var pendingAgentRouterOAuthAccountIDs = Set<UUID>()
@@ -43,11 +49,13 @@ final class AccountStore: ObservableObject {
     init(
         metadataStore: any ProviderMetadataStore = MetadataRepository(),
         secretVault: any SecretVault = LocalSecretVault(),
-        checkInService: any PortalCheckInPerforming = PortalCheckInService()
+        checkInService: (any PortalCheckInPerforming)? = nil,
+        balanceProbeService: (any PortalBalanceProbing)? = nil
     ) {
         self.metadataStore = metadataStore
         self.secretVault = secretVault
-        self.checkInService = checkInService
+        self.checkInService = checkInService ?? PortalCheckInService()
+        self.balanceProbeService = balanceProbeService ?? PortalBalanceProbeService()
         reload()
     }
 
@@ -66,20 +74,25 @@ final class AccountStore: ObservableObject {
         bulkTestingKeyIDs = []
         probeTasks.removeAll()
         connectionStates = [:]
-        checkingInAccountIDs = []
         checkInErrors = [:]
         checkInErrorDates = [:]
         pendingAgentRouterOAuthAccountIDs = []
+        balanceProbeTasks.values.forEach { $0.cancel() }
+        balanceProbeTasks.removeAll()
+        probingBalanceAccountIDs = []
+        synchronizingAccountIDs = []
 
         do {
             try recoverPendingRestore()
             providers = try metadataStore.load()
             communitySites = CommunitySiteCatalog.sites
+            balanceProbeSettings = try metadataStore.loadBalanceProbeSettings()
             refreshLoginPasswordAvailability()
             startupError = nil
         } catch {
             providers = []
             communitySites = CommunitySiteCatalog.sites
+            balanceProbeSettings = BalanceProbeSettings()
             loginPasswordAvailability = [:]
             githubPasswordAvailability = [:]
             githubTOTPAvailability = [:]
@@ -138,7 +151,10 @@ final class AccountStore: ObservableObject {
         try commit(updatedProviders)
 
         if websiteChanged {
-            providers[index].accounts.forEach { checkInTasks[$0.id]?.cancel() }
+            providers[index].accounts.forEach {
+                checkInTasks[$0.id]?.cancel()
+                balanceProbeTasks[$0.id]?.cancel()
+            }
         }
 
         if baseURLChanged {
@@ -170,6 +186,9 @@ final class AccountStore: ObservableObject {
         capturedResponses: [CapturedPortalResponse] = []
     ) async throws -> PortalSyncReport {
         try ensureWritable()
+        guard !probingBalanceAccountIDs.contains(accountID),
+              !synchronizingAccountIDs.contains(accountID),
+              !checkingInAccountIDs.contains(accountID) else { throw AccountCheckInError.alreadyRunning }
         let syncGeneration = dataGeneration
         guard let provider = providers.first(where: { $0.id == providerID }),
               provider.accounts.contains(where: { $0.id == accountID }) else {
@@ -177,6 +196,13 @@ final class AccountStore: ObservableObject {
         }
         guard let websiteURL = provider.websiteURL else {
             throw EndpointAddressError.missingWebsiteURL
+        }
+
+        synchronizingAccountIDs.insert(accountID)
+        defer {
+            if dataGeneration == syncGeneration {
+                synchronizingAccountIDs.remove(accountID)
+            }
         }
 
         let payload = try await PortalSyncService.fetch(
@@ -224,6 +250,7 @@ final class AccountStore: ObservableObject {
         try ensureWritable()
         return try AccountDataExport.allInformation(
             providers: providers,
+            balanceProbeSettings: balanceProbeSettings,
             communitySites: communitySites,
             readSecret: secretVault.read
         )
@@ -255,6 +282,7 @@ final class AccountStore: ObservableObject {
             version: 1,
             createdAt: .now,
             providers: providers,
+            balanceProbeSettings: balanceProbeSettings,
             communitySites: communitySites,
             credentials: credentials
         )
@@ -291,7 +319,8 @@ final class AccountStore: ObservableObject {
 
         let restoreState = BackupRestoreState(
             providers: previousProviders,
-            communitySites: CommunitySiteCatalog.sites,
+            balanceProbeSettings: balanceProbeSettings,
+            communitySites: communitySites,
             credentials: credentialSnapshots.compactMap { snapshot in
                 snapshot.value.map { BackupCredential(account: snapshot.account, value: $0) }
             },
@@ -306,6 +335,10 @@ final class AccountStore: ObservableObject {
         checkInTasks.values.forEach { $0.cancel() }
         checkInTasks.removeAll()
         checkingInAccountIDs = []
+        synchronizingAccountIDs = []
+        balanceProbeTasks.values.forEach { $0.cancel() }
+        balanceProbeTasks.removeAll()
+        probingBalanceAccountIDs = []
         probeTasks.values.forEach { $0.cancel() }
         probeTasks.removeAll()
         connectionStates = [:]
@@ -325,11 +358,15 @@ final class AccountStore: ObservableObject {
             }
             try metadataStore.save(snapshot.providers)
             metadataWasSaved = true
+            try metadataStore.saveBalanceProbeSettings(snapshot.balanceProbeSettings)
             try metadataStore.finishRestore()
         } catch {
             do {
                 try restoreCredentialSnapshots(credentialSnapshots)
-                if metadataWasSaved { try metadataStore.save(previousProviders) }
+                if metadataWasSaved {
+                    try metadataStore.save(previousProviders)
+                    try metadataStore.saveBalanceProbeSettings(balanceProbeSettings)
+                }
                 try metadataStore.finishRestore()
             } catch {
                 startupError = "恢复备份未完成，请点击重新载入以恢复本地资料。"
@@ -348,6 +385,7 @@ final class AccountStore: ObservableObject {
         pendingAgentRouterOAuthAccountIDs = []
         providers = snapshot.providers
         communitySites = CommunitySiteCatalog.sites
+        balanceProbeSettings = snapshot.balanceProbeSettings
         refreshLoginPasswordAvailability()
         for accountID in previousAccountIDs.union(restoredAccountIDs) {
             removePortalSession(accountID: accountID)
@@ -355,7 +393,7 @@ final class AccountStore: ObservableObject {
         checkInErrors = [:]
         checkInErrorDates = [:]
 
-        return BackupSummary(providers: snapshot.providers, communitySites: communitySites)
+        return BackupSummary(providers: snapshot.providers, communitySites: CommunitySiteCatalog.sites)
     }
 
     private func recoverPendingRestore() throws {
@@ -369,6 +407,7 @@ final class AccountStore: ObservableObject {
         }
         try restoreCredentialSnapshots(snapshots)
         try metadataStore.save(state.providers)
+        try metadataStore.saveBalanceProbeSettings(state.balanceProbeSettings)
         try metadataStore.finishRestore()
     }
 
@@ -398,11 +437,123 @@ final class AccountStore: ObservableObject {
         checkInErrorDates[accountID] = nil
     }
 
+    func updateBalanceProbeSettings(_ settings: BalanceProbeSettings) throws {
+        try ensureWritable()
+        let settings = try settings.validated()
+        try metadataStore.saveBalanceProbeSettings(settings)
+        balanceProbeSettings = settings
+        if settings.isEnabled {
+            Task { await runDueBalanceProbes() }
+        }
+    }
+
+    func probeBalance(providerID: UUID, accountID: UUID) async throws -> SyncedBalance {
+        try ensureWritable()
+        guard !probingBalanceAccountIDs.contains(accountID),
+              !synchronizingAccountIDs.contains(accountID),
+              !checkingInAccountIDs.contains(accountID) else { throw AccountCheckInError.alreadyRunning }
+        guard let provider = providers.first(where: { $0.id == providerID }),
+              provider.accounts.contains(where: { $0.id == accountID }) else {
+            throw AccountStoreError.accountNotFound
+        }
+        guard let websiteURL = provider.websiteURL else { throw EndpointAddressError.missingWebsiteURL }
+
+        let generation = dataGeneration
+        let attemptedAt = Date.now
+        try saveBalanceProbeRecord(
+            BalanceProbeRecord(attemptedAt: attemptedAt, status: .inProgress),
+            providerID: providerID,
+            accountID: accountID
+        )
+        probingBalanceAccountIDs.insert(accountID)
+        let task = Task {
+            try await balanceProbeService.fetchBalance(
+                websiteURL: websiteURL,
+                accountID: accountID,
+                settings: provider.syncSettings ?? PortalSyncSettings()
+            )
+        }
+        balanceProbeTasks[accountID] = task
+        defer {
+            if dataGeneration == generation {
+                probingBalanceAccountIDs.remove(accountID)
+                balanceProbeTasks[accountID] = nil
+            }
+        }
+
+        do {
+            let balance = try await withTaskCancellationHandler { try await task.value } onCancel: { task.cancel() }
+            try Task.checkCancellation()
+            guard dataGeneration == generation,
+                  let currentProvider = providers.first(where: { $0.id == providerID }),
+                  currentProvider.websiteURL == websiteURL,
+                  currentProvider.syncSettings == provider.syncSettings,
+                  currentProvider.accounts.contains(where: { $0.id == accountID }) else {
+                throw AccountStoreError.dataChanged
+            }
+            var updatedProviders = providers
+            guard let providerIndex = updatedProviders.firstIndex(where: { $0.id == providerID }),
+                  let accountIndex = updatedProviders[providerIndex].accounts.firstIndex(where: { $0.id == accountID }) else {
+                throw AccountStoreError.accountNotFound
+            }
+            updatedProviders[providerIndex].accounts[accountIndex].balance = balance.value
+            updatedProviders[providerIndex].accounts[accountIndex].balanceUnit = balance.unit
+            updatedProviders[providerIndex].accounts[accountIndex].balanceProbeRecord = BalanceProbeRecord(
+                attemptedAt: attemptedAt,
+                status: .succeeded
+            )
+            try commit(updatedProviders)
+            return balance
+        } catch {
+            if dataGeneration == generation,
+               let currentProvider = providers.first(where: { $0.id == providerID }),
+               currentProvider.websiteURL == websiteURL,
+               currentProvider.syncSettings == provider.syncSettings,
+               currentProvider.accounts.contains(where: { $0.id == accountID }) {
+                try saveBalanceProbeRecord(
+                    BalanceProbeRecord(
+                        attemptedAt: attemptedAt,
+                        status: .failed,
+                        message: error.localizedDescription
+                    ),
+                    providerID: providerID,
+                    accountID: accountID
+                )
+            }
+            throw error
+        }
+    }
+
+    func probeAllBalances() async throws -> [UUID: String] {
+        try ensureWritable()
+        let runGeneration = dataGeneration
+        let candidates = providers.flatMap { provider in
+            provider.accounts.compactMap { account -> (UUID, UUID)? in
+                guard provider.websiteURL != nil else { return nil }
+                return (provider.id, account.id)
+            }
+        }
+        guard !candidates.isEmpty else { throw BalanceProbeError.noAccounts }
+        var failures: [UUID: String] = [:]
+        for (providerID, accountID) in candidates {
+            try Task.checkCancellation()
+            guard dataGeneration == runGeneration else { throw AccountStoreError.dataChanged }
+            do {
+                _ = try await probeBalance(providerID: providerID, accountID: accountID)
+            } catch {
+                failures[accountID] = error.localizedDescription
+            }
+        }
+        return failures
+    }
+
     @discardableResult
     func checkIn(providerID: UUID, accountID: UUID, using webView: WKWebView? = nil) async throws -> AccountCheckInResult {
         try ensureWritable()
         let checkInGeneration = dataGeneration
-        guard !checkingInAccountIDs.contains(accountID) else { throw AccountCheckInError.alreadyRunning }
+        guard !checkingInAccountIDs.contains(accountID),
+              !synchronizingAccountIDs.contains(accountID),
+              !probingBalanceAccountIDs.contains(accountID) else { throw AccountCheckInError.alreadyRunning }
         guard let provider = providers.first(where: { $0.id == providerID }),
               let account = provider.accounts.first(where: { $0.id == accountID }),
               let websiteURL = provider.websiteURL else { throw AccountStoreError.accountNotFound }
@@ -510,6 +661,44 @@ final class AccountStore: ObservableObject {
         }
     }
 
+    func startAutomaticBalanceProbes() {
+        guard automaticBalanceProbeTask == nil else { return }
+        automaticBalanceProbeTask = Task { [weak self] in
+            while !Task.isCancelled {
+                await self?.runDueBalanceProbes()
+                do { try await Task.sleep(for: .seconds(60)) } catch { return }
+            }
+        }
+    }
+
+    func runDueBalanceProbes(now: Date = .now) async {
+        guard startupError == nil,
+              balanceProbeSettings.isEnabled,
+              batchCheckInTask == nil,
+              synchronizingAccountIDs.isEmpty,
+              probingBalanceAccountIDs.isEmpty else { return }
+        let runGeneration = dataGeneration
+        let interval = balanceProbeSettings
+        let candidates = providers.flatMap { provider in
+            provider.accounts.compactMap { account -> (UUID, UUID)? in
+                guard provider.websiteURL != nil,
+                      interval.isDue(record: account.balanceProbeRecord, now: now),
+                      !checkingInAccountIDs.contains(account.id),
+                      !synchronizingAccountIDs.contains(account.id) else { return nil }
+                return (provider.id, account.id)
+            }
+        }
+        for (providerID, accountID) in candidates {
+            guard !Task.isCancelled, dataGeneration == runGeneration, batchCheckInTask == nil,
+                  balanceProbeSettings == interval else { return }
+            do {
+                _ = try await probeBalance(providerID: providerID, accountID: accountID)
+            } catch {
+                continue
+            }
+        }
+    }
+
     func startBatchCheckIn(accountIDs: Set<UUID>) throws {
         try ensureWritable()
         guard batchCheckInTask == nil else { throw AccountCheckInError.batchAlreadyRunning }
@@ -547,8 +736,10 @@ final class AccountStore: ObservableObject {
                     batchCheckInProgress?.items[index].state = .skipped("账号已删除或官网地址缺失")
                     continue
                 }
-                guard !checkingInAccountIDs.contains(item.accountID) else {
-                    batchCheckInProgress?.items[index].state = .skipped("账号正在签到")
+                guard !checkingInAccountIDs.contains(item.accountID),
+                      !synchronizingAccountIDs.contains(item.accountID),
+                      !probingBalanceAccountIDs.contains(item.accountID) else {
+                    batchCheckInProgress?.items[index].state = .skipped("账号正在执行官网任务")
                     continue
                 }
                 batchCheckInProgress?.items[index].state = .running
@@ -588,6 +779,8 @@ final class AccountStore: ObservableObject {
                   let account = provider.accounts.first(where: { $0.id == accountID }),
                   account.checkInSettings?.isDue(record: account.checkInRecord, now: now, calendar: calendar) == true,
                   !checkingInAccountIDs.contains(accountID),
+                  !synchronizingAccountIDs.contains(accountID),
+                  !probingBalanceAccountIDs.contains(accountID),
                   checkInErrorDates[accountID].map({ !calendar.isDate($0, inSameDayAs: now) }) ?? true else { continue }
             do {
                 try await checkIn(providerID: providerID, accountID: accountID)
@@ -615,6 +808,20 @@ final class AccountStore: ObservableObject {
             updatedProviders[providerIndex].accounts[accountIndex].balance = balance.value
             updatedProviders[providerIndex].accounts[accountIndex].balanceUnit = balance.unit
         }
+        try commit(updatedProviders)
+    }
+
+    private func saveBalanceProbeRecord(
+        _ record: BalanceProbeRecord,
+        providerID: UUID,
+        accountID: UUID
+    ) throws {
+        guard let providerIndex = providers.firstIndex(where: { $0.id == providerID }),
+              let accountIndex = providers[providerIndex].accounts.firstIndex(where: { $0.id == accountID }) else {
+            throw AccountStoreError.accountNotFound
+        }
+        var updatedProviders = providers
+        updatedProviders[providerIndex].accounts[accountIndex].balanceProbeRecord = record
         try commit(updatedProviders)
     }
 
@@ -935,6 +1142,7 @@ final class AccountStore: ObservableObject {
         githubTOTPAvailability[accountID] = nil
         pendingAgentRouterOAuthAccountIDs.remove(accountID)
         checkInTasks[accountID]?.cancel()
+        balanceProbeTasks[accountID]?.cancel()
         checkInErrors[accountID] = nil
         account.keys.forEach { cancelProbe(for: $0.id) }
         removePortalSession(accountID: accountID)
@@ -1129,6 +1337,7 @@ final class AccountStore: ObservableObject {
 
         provider.accounts.forEach { account in
             checkInTasks[account.id]?.cancel()
+            balanceProbeTasks[account.id]?.cancel()
             checkInErrors[account.id] = nil
             loginPasswordAvailability[account.id] = nil
             githubPasswordAvailability[account.id] = nil

@@ -337,7 +337,7 @@ private struct HubBrandMark: View {
     var body: some View {
         ZStack {
             RoundedRectangle(cornerRadius: size * 0.29, style: .continuous)
-                .fill(HubTheme.brandGradient)
+                .fill(HubTheme.accent)
 
             RoundedRectangle(cornerRadius: size * 0.29, style: .continuous)
                 .fill(.ultraThinMaterial.opacity(0.22))

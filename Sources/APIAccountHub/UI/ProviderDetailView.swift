@@ -215,55 +215,38 @@ struct ProviderDetailView: View {
     }
 
     private var providerBanner: some View {
-        HStack(spacing: 16) {
-            VStack(alignment: .leading, spacing: 12) {
+        HStack(spacing: 14) {
+            VStack(alignment: .leading, spacing: 7) {
                 Text(provider.name)
-                    .modifier(HubTheme.scaledFont(size: 27, weight: .semibold, design: .rounded))
-                    .foregroundStyle(.white)
+                    .modifier(HubTheme.scaledFont(size: 24, weight: .semibold))
+                    .foregroundStyle(.primary)
                     .lineLimit(2)
                     .minimumScaleFactor(0.82)
 
                 Text("\(provider.accounts.count) 个账号  ·  \(enabledKeyCount) 个可用密钥")
                     .modifier(HubTheme.scaledFont(size: 12, weight: .medium))
-                    .foregroundStyle(.white.opacity(0.9))
+                    .foregroundStyle(.secondary)
             }
 
-            Spacer(minLength: 4)
+            Spacer(minLength: 8)
 
-            ZStack {
-                RoundedRectangle(cornerRadius: 24, style: .continuous)
-                    .fill(.white.opacity(0.11))
-                    .frame(width: 76, height: 76)
-
-                Image(systemName: "server.rack")
-                    .modifier(HubTheme.scaledFont(size: 30, weight: .light))
-                    .foregroundStyle(.white)
-            }
-            .overlay {
-                RoundedRectangle(cornerRadius: 24, style: .continuous)
-                    .strokeBorder(.white.opacity(0.38), lineWidth: 1)
-            }
+            Image(systemName: "server.rack")
+                .modifier(HubTheme.scaledFont(size: 19, weight: .medium))
+                .foregroundStyle(HubTheme.accent)
+                .frame(width: 42, height: 42)
+                .background(HubTheme.canvas, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
             .accessibilityHidden(true)
         }
-        .padding(.horizontal, 22)
-        .padding(.vertical, 20)
+        .padding(.horizontal, 18)
+        .padding(.vertical, 16)
         .background {
-            RoundedRectangle(cornerRadius: 23, style: .continuous)
-                .fill(HubTheme.heroGradient)
-                .overlay(alignment: .topTrailing) {
-                    Circle()
-                        .fill(.white.opacity(0.11))
-                        .frame(width: 220, height: 220)
-                        .blur(radius: 26)
-                        .offset(x: 90, y: -130)
-                        .clipShape(RoundedRectangle(cornerRadius: 23, style: .continuous))
-                }
+            RoundedRectangle(cornerRadius: 15, style: .continuous)
+                .fill(HubTheme.surface)
                 .overlay {
-                    RoundedRectangle(cornerRadius: 23, style: .continuous)
-                        .strokeBorder(.white.opacity(0.22), lineWidth: 1)
+                    RoundedRectangle(cornerRadius: 15, style: .continuous)
+                        .strokeBorder(HubTheme.separator, lineWidth: 1)
                 }
         }
-        .shadow(color: HubTheme.accent.opacity(0.14), radius: 18, y: 8)
     }
 
     private var providerLinks: some View {
@@ -721,6 +704,17 @@ private struct ProviderAccountCard: View {
                     .lineLimit(1)
                     .help(checkInGuidance)
                 Spacer(minLength: 0)
+                Button(action: probeBalance) {
+                    if isProbingBalance {
+                        ProgressView().controlSize(.mini)
+                    } else {
+                        Text("探测余额")
+                    }
+                }
+                .buttonStyle(.bordered)
+                .tint(HubTheme.accent)
+                .controlSize(.small)
+                .disabled(isProbingBalance || isCheckingIn || provider.websiteURL == nil)
                 Button(action: checkIn) {
                     if isCheckingIn {
                         ProgressView().controlSize(.mini)
@@ -731,7 +725,7 @@ private struct ProviderAccountCard: View {
                 .buttonStyle(.bordered)
                 .tint(HubTheme.accent)
                 .controlSize(.small)
-                .disabled(isCheckingIn || provider.websiteURL == nil || account.checkInRecord?.completedToday() == true)
+                .disabled(isCheckingIn || isProbingBalance || provider.websiteURL == nil || account.checkInRecord?.completedToday() == true)
                 Button(action: onCheckInSettings) {
                     Image(systemName: "gearshape")
                 }
@@ -760,6 +754,23 @@ private struct ProviderAccountCard: View {
                     Text(String(format: "每天 %02d:%02d · %@ · 系统时区", settings.hour, settings.minute, settings.mode.title))
                         .modifier(HubTheme.scaledFont(size: 10))
                         .foregroundStyle(.secondary)
+                }
+                if let record = account.balanceProbeRecord {
+                    if record.status == .failed {
+                        Text("余额探测：\(balanceProbeStatus(record.status)) · \(record.attemptedAt.formatted(date: .abbreviated, time: .shortened))")
+                            .modifier(HubTheme.scaledFont(size: 10))
+                            .foregroundStyle(.orange)
+                    } else {
+                        Text("余额探测：\(balanceProbeStatus(record.status)) · \(record.attemptedAt.formatted(date: .abbreviated, time: .shortened))")
+                            .modifier(HubTheme.scaledFont(size: 10))
+                            .foregroundStyle(.secondary)
+                    }
+                    if let message = record.message {
+                        Text(message)
+                            .modifier(HubTheme.scaledFont(size: 10))
+                            .foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
                 }
             }
 
@@ -961,6 +972,8 @@ private struct ProviderAccountCard: View {
         Menu {
             Button("立即签到", systemImage: "calendar.badge.checkmark", action: checkIn)
                 .disabled(isCheckingIn || provider.websiteURL == nil || account.checkInRecord?.completedToday() == true)
+            Button("探测余额", systemImage: "arrow.clockwise", action: probeBalance)
+                .disabled(isProbingBalance || provider.websiteURL == nil)
             Button("签到设置", systemImage: "gearshape", action: onCheckInSettings)
             Divider()
             Button("编辑账号", systemImage: "pencil", action: onEditAccount)
@@ -976,6 +989,27 @@ private struct ProviderAccountCard: View {
     }
 
     private var isCheckingIn: Bool { store.checkingInAccountIDs.contains(account.id) }
+
+    private var isProbingBalance: Bool { store.probingBalanceAccountIDs.contains(account.id) }
+
+    private func probeBalance() {
+        Task { @MainActor in
+            do {
+                _ = try await store.probeBalance(providerID: provider.id, accountID: account.id)
+            } catch {
+                errorMessage = error.localizedDescription
+                showsError = true
+            }
+        }
+    }
+
+    private func balanceProbeStatus(_ status: BalanceProbeStatus) -> String {
+        switch status {
+        case .inProgress: isProbingBalance ? "正在读取" : "上次探测中断"
+        case .succeeded: "读取成功"
+        case .failed: "读取失败"
+        }
+    }
 
     private var keyFilterPicker: some View {
         Picker("筛选", selection: $keyFilter) {

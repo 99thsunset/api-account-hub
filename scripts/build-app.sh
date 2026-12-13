@@ -8,8 +8,8 @@ executable_directory="$contents_directory/MacOS"
 resource_directory="$contents_directory/Resources"
 framework_directory="$contents_directory/Frameworks"
 iconset_directory="$project_root/.build/APIAccountHub.iconset"
-app_version=${APP_VERSION:-1.1.5}
-app_build=${APP_BUILD:-8}
+app_version=${APP_VERSION:-1.1.6}
+app_build=${APP_BUILD:-9}
 
 cd "$project_root"
 case "$app_version" in
@@ -25,7 +25,11 @@ case "$app_build" in
         ;;
 esac
 
-swift build -c release --product APIAccountHub --triple arm64-apple-macosx14.0
+if [ -n "${MACOS_SDK_PATH:-}" ]; then
+    swift build --sdk "$MACOS_SDK_PATH" -c release --product APIAccountHub --triple arm64-apple-macosx14.0
+else
+    swift build -c release --product APIAccountHub --triple arm64-apple-macosx14.0
+fi
 sparkle_framework=$(find "$project_root/.build/artifacts" \
     -type d -path '*/Sparkle.xcframework/macos-arm64_x86_64/Sparkle.framework' -print -quit)
 if [ -z "$sparkle_framework" ]; then

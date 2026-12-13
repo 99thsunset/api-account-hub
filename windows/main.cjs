@@ -21,6 +21,7 @@ let mainWindow;
 let store;
 let browsers;
 let scheduler;
+let balanceProbeScheduler;
 let updateScheduler;
 let updateStartupCheck;
 let windowsUpdater;
@@ -87,6 +88,27 @@ async function runSync(input) {
   });
 }
 
+async function runBalanceProbe(input, scheduled = false) {
+  if (scheduling && !scheduled) throw new Error('正在执行定时任务，请稍后重试。');
+  const { provider, account } = store.find(input.providerID, input.accountID);
+  if (!provider.websiteURL) throw new Error('请先设置官网地址。');
+  if (account.keys.some((key) => operations.has(key.id))) throw new Error('此账号有 Key 正在测试，请等待完成。');
+  return operation(account.id, '正在探测余额', async () => {
+    const attemptedAt = d.now();
+    store.updateBalanceProbe(input.providerID, account.id, { attemptedAt, status: 'inProgress' });
+    try {
+      const balance = await browsers.probeBalance(input.providerID, account.id);
+      store.updateBalanceProbe(input.providerID, account.id,
+        { attemptedAt, status: 'succeeded' }, balance);
+      return { balance, message: `余额已更新：${balance.value}${balance.unit ? ` ${balance.unit}` : ''}。` };
+    } catch (error) {
+      store.updateBalanceProbe(input.providerID, account.id,
+        { attemptedAt, status: 'failed', message: String(error.message || '余额探测失败。').slice(0, 2000) });
+      throw error;
+    }
+  });
+}
+
 async function runCheckIn(input) {
   const { account } = store.find(input.providerID, input.accountID);
   if (d.sameDay(account.checkInRecord?.completedAt)) return { status: 'alreadyCompleted', message: '今日已签到。' };
@@ -139,6 +161,28 @@ async function automaticCheckIns() {
   } finally { scheduling = false; }
 }
 
+async function automaticBalanceProbes() {
+  if (scheduling || quitting || operations.size || maintenance || windowsUpdater?.snapshot().mandatory
+    || !store?.data.balanceProbeSettings.isEnabled) return;
+  scheduling = true;
+  try {
+    const now = new Date();
+    const due = store.data.providers.flatMap((provider) => provider.websiteURL
+      ? provider.accounts.filter((account) => d.balanceProbeDue(store.data.balanceProbeSettings, account.balanceProbeRecord, now)
+        && !operations.has(account.id)).map((account) => ({ providerID: provider.id, accountID: account.id }))
+      : []);
+    for (const item of due) {
+      if (quitting || windowsUpdater?.snapshot().mandatory) break;
+      try {
+        const result = await runBalanceProbe(item, true);
+        notify(result.message);
+      } catch (error) {
+        notify(`余额探测失败：${error.message || '请检查网页登录状态和站点余额接口。'}`, true);
+      }
+    }
+  } finally { scheduling = false; }
+}
+
 async function exportJSON(input) {
   let contents;
   let name = 'APIAccountHub-all-information.json';
@@ -157,6 +201,7 @@ async function exportJSON(input) {
       for (const k of a.keys) k.apiKey = store.secret(k.id) ?? null;
     }
     contents = { version: 1, exportedAt: new Date().toISOString(), providers,
+      balanceProbeSettings: structuredClone(store.data.balanceProbeSettings),
       communitySites: structuredClone(store.data.communitySites) };
   }
   const selected = await dialog.showSaveDialog(mainWindow, { title: '导出 JSON（包含所选范围的明文凭据）',
@@ -196,6 +241,30 @@ async function action(name, input = {}) {
   }
   if (name === 'openPortal') { await browsers.open(input.providerID, input.accountID); return { message: '已打开此账号的独立网页登录窗口。' }; }
   if (name === 'probe') return runProbe(input);
+  if (name === 'probeBalance') return runBalanceProbe(input);
+  if (name === 'probeAllBalances') {
+    ensureIdle();
+    const accounts = store.data.providers.flatMap((provider) => provider.websiteURL
+      ? provider.accounts.map((account) => ({ providerID: provider.id, accountID: account.id })) : []);
+    if (!accounts.length) throw new Error('没有可探测的账号，请先添加账号并填写官网地址。');
+    scheduling = true;
+    let succeeded = 0;
+    const failures = [];
+    try {
+      for (const account of accounts) {
+        try { await runBalanceProbe(account, true); succeeded++; }
+        catch (error) { failures.push(error.message || '探测失败'); }
+      }
+    } finally { scheduling = false; }
+    return { message: `余额探测完成：${succeeded} 个成功，${failures.length} 个失败。${failures.slice(0, 3).join('；')}` };
+  }
+  if (name === 'updateBalanceProbeSettings') {
+    ensureIdle();
+    const settings = store.updateBalanceProbeSettings(input);
+    changed();
+    if (settings.isEnabled) setTimeout(() => automaticBalanceProbes().catch(() => notify('自动余额探测失败，请检查网页登录状态。', true)), 0).unref();
+    return { message: settings.isEnabled ? `已开启余额探测，每 ${settings.intervalHours} 小时检查一次。` : '已关闭定时余额探测。' };
+  }
   if (name === 'sync') return runSync(input);
   if (name === 'checkIn') return runCheckIn(input);
   if (name === 'copy') {
@@ -336,6 +405,11 @@ else {
         scheduler = setInterval(() => automaticCheckIns().catch(() => notify('自动签到检查失败，请重启应用后重试。', true)), 60000);
         scheduler.unref();
         powerMonitor.on('resume', () => automaticCheckIns().catch(() => notify('唤醒后签到检查失败，请手动重试。', true)));
+        balanceProbeScheduler = setInterval(() => automaticBalanceProbes()
+          .catch(() => notify('自动余额探测失败，请检查网页登录状态。', true)), 60000);
+        balanceProbeScheduler.unref();
+        powerMonitor.on('resume', () => automaticBalanceProbes()
+          .catch(() => notify('唤醒后余额探测失败，请检查网页登录状态。', true)));
         updateStartupCheck = setTimeout(() => windowsUpdater.check({ manual: false }), 0);
         updateStartupCheck.unref();
         updateScheduler = setInterval(() => windowsUpdater.check({ manual: false }), 12 * 60 * 60 * 1000);
@@ -347,12 +421,14 @@ else {
           }
         });
         setTimeout(() => automaticCheckIns().catch(() => notify('启动后签到检查失败，请手动重试。', true)), 5000).unref();
+        setTimeout(() => automaticBalanceProbes().catch(() => notify('启动后余额探测失败，请检查网页登录状态。', true)), 5000).unref();
       }
     } catch (error) { dialog.showErrorBox('无法启动 API 账号聚合', error.message); app.quit(); }
   });
   app.on('before-quit', () => {
     quitting = true;
     clearInterval(scheduler);
+    clearInterval(balanceProbeScheduler);
     clearInterval(updateScheduler);
     clearTimeout(updateStartupCheck);
     browsers?.closeAll();

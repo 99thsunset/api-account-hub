@@ -86,6 +86,23 @@ function syncSettings(value = {}) {
   }));
 }
 
+function balanceProbeSettings(value = {}) {
+  value ??= {};
+  const result = { isEnabled: value.isEnabled === true, intervalHours: value.intervalHours ?? 24 };
+  if (!Number.isInteger(result.intervalHours) || result.intervalHours < 1 || result.intervalHours > 168) {
+    throw new Error('余额探测周期必须为 1 至 168 小时。');
+  }
+  return result;
+}
+
+function balanceProbeDue(settings, record, date = new Date()) {
+  if (!settings?.isEnabled) return false;
+  if (!record) return true;
+  const retryHours = record.status === 'inProgress' ? 5 / 60
+    : record.status === 'failed' ? Math.min(settings.intervalHours, 1) : settings.intervalHours;
+  return date.getTime() - toDate(record.attemptedAt).getTime() >= retryHours * 60 * 60 * 1000;
+}
+
 function credentialNames(providers) {
   return new Set(providers.flatMap((p) => p.accounts.flatMap((a) => [
     `provider.${a.id}.login-password`, `provider.${a.id}.agentrouter.github-password`,
@@ -136,6 +153,12 @@ function normalizeSnapshot(input) {
         if (a.balance != null) account.balance = text(String(a.balance), '余额', 200);
         if (a.balanceUnit != null) account.balanceUnit = text(a.balanceUnit, '余额单位', 100, true);
         if (a.lastSyncedAt != null) account.lastSyncedAt = date(a.lastSyncedAt);
+        if (a.balanceProbeRecord != null) {
+          const record = a.balanceProbeRecord;
+          if (!record || !['inProgress', 'succeeded', 'failed'].includes(record.status)) throw new Error('余额探测状态无效。');
+          account.balanceProbeRecord = { attemptedAt: date(record.attemptedAt), status: record.status,
+            ...(record.message != null ? { message: text(record.message, '余额探测结果', 2000, true) } : {}) };
+        }
         if (a.checkInRecord) {
           if (!statuses.has(a.checkInRecord.status)) throw new Error('签到状态无效。');
           account.checkInRecord = { attemptedAt: date(a.checkInRecord.attemptedAt), status: a.checkInRecord.status,
@@ -154,7 +177,8 @@ function normalizeSnapshot(input) {
     seen.add(account);
     return { account, value: c.value };
   });
-  return { version: 1, createdAt: date(input.createdAt), providers, communitySites, credentials };
+  return { version: 1, createdAt: date(input.createdAt), balanceProbeSettings: balanceProbeSettings(input.balanceProbeSettings),
+    providers, communitySites, credentials };
 }
 
 function summary(providers, communitySites = []) {
@@ -164,5 +188,5 @@ function summary(providers, communitySites = []) {
     enabledKeyCount: keys.filter((k) => k.isEnabled).length };
 }
 
-module.exports = { now, uuid, toDate, sameDay, text, address, endpoint, checkInSettings, syncSettings,
+module.exports = { now, uuid, toDate, sameDay, text, address, endpoint, checkInSettings, syncSettings, balanceProbeSettings, balanceProbeDue,
   invitationURL, invitationOrigin, communitySite, communitySiteCatalog, credentialNames, normalizeSnapshot, summary, statuses };

@@ -3,6 +3,8 @@ import Foundation
 protocol ProviderMetadataStore {
     func load() throws -> [RelayProvider]
     func save(_ providers: [RelayProvider]) throws
+    func loadBalanceProbeSettings() throws -> BalanceProbeSettings
+    func saveBalanceProbeSettings(_ settings: BalanceProbeSettings) throws
     func loadCommunitySites() throws -> [CommunitySite]
     func saveCommunitySites(_ sites: [CommunitySite]) throws
     func pendingRestore() throws -> BackupRestoreState?
@@ -11,6 +13,8 @@ protocol ProviderMetadataStore {
 }
 
 extension ProviderMetadataStore {
+    func loadBalanceProbeSettings() throws -> BalanceProbeSettings { BalanceProbeSettings() }
+    func saveBalanceProbeSettings(_ settings: BalanceProbeSettings) throws {}
     func loadCommunitySites() throws -> [CommunitySite] { [] }
     func saveCommunitySites(_ sites: [CommunitySite]) throws {}
     func pendingRestore() throws -> BackupRestoreState? { nil }
@@ -20,17 +24,20 @@ extension ProviderMetadataStore {
 
 struct BackupRestoreState: Codable, Equatable {
     var providers: [RelayProvider]
+    var balanceProbeSettings: BalanceProbeSettings
     var communitySites: [CommunitySite]
     var credentials: [BackupCredential]
     var affectedAccounts: [String]
 
     init(
         providers: [RelayProvider],
+        balanceProbeSettings: BalanceProbeSettings = BalanceProbeSettings(),
         communitySites: [CommunitySite] = [],
         credentials: [BackupCredential],
         affectedAccounts: [String]
     ) {
         self.providers = providers
+        self.balanceProbeSettings = balanceProbeSettings
         self.communitySites = communitySites
         self.credentials = credentials
         self.affectedAccounts = affectedAccounts
@@ -38,6 +45,7 @@ struct BackupRestoreState: Codable, Equatable {
 
     private enum CodingKeys: String, CodingKey {
         case providers
+        case balanceProbeSettings
         case communitySites
         case credentials
         case affectedAccounts
@@ -46,6 +54,8 @@ struct BackupRestoreState: Codable, Equatable {
     init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         providers = try container.decode([RelayProvider].self, forKey: .providers)
+        balanceProbeSettings = try container.decodeIfPresent(BalanceProbeSettings.self, forKey: .balanceProbeSettings)
+            ?? BalanceProbeSettings()
         communitySites = try container.decodeIfPresent([CommunitySite].self, forKey: .communitySites) ?? []
         credentials = try container.decode([BackupCredential].self, forKey: .credentials)
         affectedAccounts = try container.decode([String].self, forKey: .affectedAccounts)
@@ -82,6 +92,10 @@ final class MetadataRepository: ProviderMetadataStore {
 
     private var communitySitesURL: URL {
         directoryURL.appendingPathComponent("community-sites.json")
+    }
+
+    private var balanceProbeSettingsURL: URL {
+        directoryURL.appendingPathComponent("balance-probe-settings.json")
     }
 
     private var restoreDirectoryURL: URL {
@@ -134,6 +148,27 @@ final class MetadataRepository: ProviderMetadataStore {
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
         let data = try encoder.encode(providers)
         try data.write(to: fileURL, options: .atomic)
+    }
+
+    func loadBalanceProbeSettings() throws -> BalanceProbeSettings {
+        guard fileManager.fileExists(atPath: balanceProbeSettingsURL.path) else {
+            return BalanceProbeSettings()
+        }
+        let data = try Data(contentsOf: balanceProbeSettingsURL)
+        return try JSONDecoder().decode(BalanceProbeSettings.self, from: data).validated()
+    }
+
+    func saveBalanceProbeSettings(_ settings: BalanceProbeSettings) throws {
+        try fileManager.createDirectory(
+            at: directoryURL,
+            withIntermediateDirectories: true,
+            attributes: [.posixPermissions: 0o700]
+        )
+        try fileManager.setAttributes([.posixPermissions: 0o700], ofItemAtPath: directoryURL.path)
+
+        let data = try JSONEncoder().encode(settings.validated())
+        try data.write(to: balanceProbeSettingsURL, options: .atomic)
+        try fileManager.setAttributes([.posixPermissions: 0o600], ofItemAtPath: balanceProbeSettingsURL.path)
     }
 
     func loadCommunitySites() throws -> [CommunitySite] {

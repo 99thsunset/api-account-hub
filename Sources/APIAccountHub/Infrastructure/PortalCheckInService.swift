@@ -1,4 +1,3 @@
-import AppKit
 import WebKit
 
 @MainActor
@@ -11,7 +10,6 @@ protocol PortalCheckInPerforming {
         using webView: WKWebView?
     ) async throws -> AccountCheckInResult
 }
-
 @MainActor
 struct PortalCheckInService: PortalCheckInPerforming {
     static func bootstrap(for origin: String) -> String? {
@@ -35,7 +33,7 @@ struct PortalCheckInService: PortalCheckInPerforming {
         guard let script = Self.bootstrap(for: origin) else {
             throw AccountCheckInError.sessionUnavailable
         }
-        let session = webView == nil ? CheckInBrowserSession(accountID: accountID, origin: origin, script: script) : nil
+        let session = webView == nil ? PortalBrowserSession(accountID: accountID, origin: origin, script: script) : nil
         guard let browser = webView ?? session?.webView else {
             throw AccountCheckInError.sessionUnavailable
         }
@@ -61,7 +59,7 @@ struct PortalCheckInService: PortalCheckInPerforming {
     private func run(
         websiteURL: String, origin: String, script: String, settings: AccountCheckInSettings,
         githubCredentials: AgentRouterGitHubCredentials?,
-        session: CheckInBrowserSession?, using browser: WKWebView
+        session: PortalBrowserSession?, using browser: WKWebView
     ) async throws -> AccountCheckInResult {
         if let session {
             guard let url = URL(string: websiteURL) else { throw EndpointAddressError.invalidWebsiteURL }
@@ -139,7 +137,7 @@ struct PortalCheckInService: PortalCheckInPerforming {
     private func performAgentRouterGitHubLogin(
         origin: String,
         credentials: AgentRouterGitHubCredentials,
-        session: CheckInBrowserSession?,
+        session: PortalBrowserSession?,
         continuingOAuth: Bool,
         using browser: WKWebView
     ) async throws -> AccountCheckInResult {
@@ -313,7 +311,7 @@ struct PortalCheckInService: PortalCheckInPerforming {
         return source + "\ninstallAgentRouterGitHubLogin(\(literal));"
     }
 
-    private func navigate(to url: URL, session: CheckInBrowserSession?, using browser: WKWebView) async throws {
+    private func navigate(to url: URL, session: PortalBrowserSession?, using browser: WKWebView) async throws {
         try Task.checkCancellation()
         if let session {
             try await session.load(url)
@@ -355,90 +353,5 @@ private struct CheckInReply: Decodable {
             status: AccountCheckInStatus(rawValue: status) ?? .uncertain,
             balance: balanceValue.map { SyncedBalance(value: $0, unit: balanceUnit) }
         )
-    }
-}
-
-@MainActor
-private final class CheckInBrowserSession: NSObject, WKNavigationDelegate, WKUIDelegate {
-    let webView: WKWebView
-    private let origin: String
-    private var continuation: CheckedContinuation<Void, Error>?
-    private var timeout: Task<Void, Never>?
-    var allowGitHubOAuth = false
-
-    init(accountID: UUID, origin: String, script: String) {
-        self.origin = origin
-        let configuration = WKWebViewConfiguration()
-        configuration.websiteDataStore = WKWebsiteDataStore(forIdentifier: accountID)
-        configuration.userContentController.addUserScript(WKUserScript(
-            source: script, injectionTime: .atDocumentStart, forMainFrameOnly: true
-        ))
-        webView = WKWebView(frame: NSRect(x: 0, y: 0, width: 1024, height: 760), configuration: configuration)
-        super.init()
-        webView.navigationDelegate = self
-        webView.uiDelegate = self
-    }
-
-    func load(_ url: URL) async throws {
-        try Task.checkCancellation()
-        try await withTaskCancellationHandler {
-            try await withCheckedThrowingContinuation { continuation in
-                self.continuation = continuation
-                timeout = Task { [weak self] in
-                    do { try await Task.sleep(for: .seconds(25)) } catch { return }
-                    self?.finish(.failure(AccountCheckInError.sessionUnavailable))
-                    self?.webView.stopLoading()
-                }
-                webView.load(URLRequest(url: url))
-            }
-        } onCancel: {
-            Task { @MainActor [weak self] in self?.close() }
-        }
-    }
-
-    func close() {
-        finish(.failure(CancellationError()))
-        webView.stopLoading()
-    }
-
-    private func finish(_ result: Result<Void, Error>) {
-        timeout?.cancel()
-        timeout = nil
-        let pending = continuation
-        continuation = nil
-        pending?.resume(with: result)
-    }
-
-    func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) { finish(.success(())) }
-    func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
-        finish(.failure(AccountCheckInError.sessionUnavailable))
-    }
-    func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
-        finish(.failure(AccountCheckInError.sessionUnavailable))
-    }
-    func webView(_ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction) async -> WKNavigationActionPolicy {
-        guard let url = navigationAction.request.url else {
-            finish(.failure(AccountCheckInError.sessionUnavailable))
-            return .cancel
-        }
-        let destinationOrigin = try? EndpointAddress.normalizedOrigin(url.absoluteString)
-        let isSiteOrigin = destinationOrigin == origin
-        let isGitHubOAuth = allowGitHubOAuth && destinationOrigin == "https://github.com"
-        guard isSiteOrigin || isGitHubOAuth else {
-            finish(.failure(AccountCheckInError.sessionUnavailable))
-            return .cancel
-        }
-        return .allow
-    }
-
-    func webView(
-        _ webView: WKWebView,
-        createWebViewWith configuration: WKWebViewConfiguration,
-        for navigationAction: WKNavigationAction,
-        windowFeatures: WKWindowFeatures
-    ) -> WKWebView? {
-        guard navigationAction.targetFrame == nil else { return nil }
-        webView.load(navigationAction.request)
-        return nil
     }
 }

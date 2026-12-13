@@ -169,7 +169,7 @@ enum AccountCheckInError: LocalizedError {
     var errorDescription: String? {
         switch self {
         case .invalidSettings: "签到设置无效，请使用官网内的相对页面路径和有效的执行时间。"
-        case .alreadyRunning: "此账号正在签到，请等待本次任务完成。"
+        case .alreadyRunning: "此账号的官网任务正在执行，请等待本次任务完成。"
         case .sessionUnavailable: "签到浏览器未能加载，请打开网页登录后重试。"
         case .settingsChanged: "站点或签到设置已变更，本次结果未写入，请检查官网签到状态。"
         case .batchAlreadyRunning: "已有批量签到任务，请查看当前任务进度。"

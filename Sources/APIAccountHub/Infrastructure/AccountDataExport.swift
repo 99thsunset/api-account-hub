@@ -4,6 +4,7 @@ import Foundation
 enum AccountDataExport {
     static func allInformation(
         providers: [RelayProvider],
+        balanceProbeSettings: BalanceProbeSettings = BalanceProbeSettings(),
         communitySites: [CommunitySite] = [],
         readSecret: (String) throws -> String?
     ) throws -> Data {
@@ -23,6 +24,7 @@ enum AccountDataExport {
         }
         return try encoder().encode(AllInformationExport(
             providers: exportedProviders,
+            balanceProbeSettings: balanceProbeSettings,
             communitySites: communitySites
         ))
     }
@@ -71,6 +73,7 @@ private struct AllInformationExport: Encodable {
     let version = 1
     let exportedAt = Date.now
     var providers: [ExportedProvider]
+    var balanceProbeSettings: BalanceProbeSettings
     var communitySites: [CommunitySite]
 }
 
