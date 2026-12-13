@@ -126,7 +126,8 @@ test('在线公益站目录校验、缓存有效版本并在下载失败时保�
   const refreshed = await loader.refresh();
   assert.equal(refreshed.sites[0].name, '示例公益站');
   assert.equal(refreshed.sites[0].apiBaseURL, 'https://api.community.example/v1');
-  assert.equal(fs.statSync(cachePath).mode & 0o777, 0o600);
+  // Windows does not expose POSIX permission bits through stat.mode.
+  if (process.platform !== 'win32') assert.equal(fs.statSync(cachePath).mode & 0o777, 0o600);
   assert.deepEqual(loader.loadCached().sites, refreshed.sites);
 
   const failed = new CommunityCatalogLoader({ cachePath, fetcher: async () => { throw new Error('network unavailable'); } });

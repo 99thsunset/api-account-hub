@@ -68,7 +68,7 @@ npm run build:win
 
 `npm run smoke` 使用临时资料和本机合成门户，验证主窗口 IPC、账号 Cookie 隔离、登录填写、同步、单次签到、Key 表单及 860px 窗口布局；不会读取已有 macOS 或 Windows 账号资料。Windows 上还使用真实 DPAPI 本地存储，macOS 上使用测试凭据适配器以避免访问系统钥匙串。
 
-`build:win` 输出 `dist/APIAccountHub-0.1.5-windows-x64.zip`，可以从 macOS 交叉构建。macOS 上可用 `node scripts/verify-package.cjs --portable-only` 校验便携包；Windows 上还可生成带更新元数据的 NSIS 安装包：
+`build:win` 输出 `dist/APIAccountHub-0.1.6-windows-x64.zip`，可以从 macOS 交叉构建。macOS 上可用 `node scripts/verify-package.cjs --portable-only` 校验便携包；Windows 上还可生成带更新元数据的 NSIS 安装包：
 
 ```powershell
 npm run build:installer
