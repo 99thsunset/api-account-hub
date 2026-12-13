@@ -102,7 +102,7 @@ body.update-required main { min-height: 100vh; display: grid; place-items: cente
 .provider-stats { margin: 0 0 22px; }
 .section-heading { display: flex; align-items: center; justify-content: space-between; gap: 15px; margin: 28px 0 15px; }
 .section-heading p { color: var(--muted); font-size: 12px; margin-top: 3px; }
-.provider-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 180px), 1fr)); gap: 12px; max-width: 1280px; }
+.provider-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; max-width: 1280px; }
 .provider-card { min-width: 0; padding: 14px; background: var(--surface); border: 1px solid var(--line); border-radius: 10px; display: flex; flex-direction: column; gap: 11px; }
 .provider-card-heading { display: flex; align-items: center; gap: 9px; min-width: 0; }
 .provider-card-heading h3 { min-width: 0; flex: 1; font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -226,6 +226,7 @@ dialog::backdrop { background: #14294359; }
   .summary-item.balance-metric { grid-column: 1 / -1; display: flex; align-items: baseline; gap: 12px; border-right: 0; border-top: 1px solid var(--line); padding-top: 11px; }
   .summary-item.balance-metric dd { margin-top: 0; }
   .provider-address-row { grid-template-columns: 95px minmax(0, 1fr) auto; gap: 8px; }
+  .provider-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
   .account>summary, .account-body { padding-left: 17px; padding-right: 17px; }
   .account-title { flex-wrap: wrap; gap: 7px; }
 }
@@ -235,8 +236,10 @@ dialog::backdrop { background: #14294359; }
   .update-banner { align-items: flex-start; }
   .provider-address-row { grid-template-columns: minmax(0, 1fr) auto; }
   .provider-address-row>span { grid-column: 1 / -1; }
+  .provider-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .summary-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); row-gap: 14px; }
   .summary-item:nth-child(2n) { border-right: 0; }
   .summary-item.balance-metric { grid-column: 1 / -1; }
 }
+@media (max-width: 430px) { .provider-grid { grid-template-columns: 1fr; } }
 @media (prefers-reduced-motion: reduce) { *, *::before { transition: none !important; scroll-behavior: auto !important; } }

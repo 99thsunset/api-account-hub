@@ -251,12 +251,12 @@ function settings() {
       ? button('openWindowsRelease', `下载便携版 ${e(update.availableVersion)}`, '', 'primary')
       : button('checkForUpdates', update.phase === 'checking' ? '正在检查…' : '检查更新', '', '', ['checking', 'downloading', 'installing'].includes(update.phase));
   return header('数据与设置', '备份、迁移和本机运行设置。')
-    + `<section class="settings-section"><h2>软件更新</h2><p>当前版本 ${e(update.currentVersion || state.version || '0.1.7')} · ${updateStatus}</p>${updateActions}<p class="helper">应用会在启动时立即检查、每 12 小时复查，并在电脑唤醒后补查。发现新版后必须完成更新才能继续使用；便携版需替换整个应用文件夹。需要网络连接 GitHub。</p></section>`
+    + `<section class="settings-section"><h2>软件更新</h2><p>当前版本 ${e(update.currentVersion || state.version || '0.1.8')} · ${updateStatus}</p>${updateActions}<p class="helper">应用会在启动时立即检查、每 12 小时复查，并在电脑唤醒后补查。发现新版后必须完成更新才能继续使用；便携版需替换整个应用文件夹。需要网络连接 GitHub。</p></section>`
     + `<section class="settings-section"><h2>加密备份与恢复</h2><p>备份包含全部站点、账号、API Key 和登录凭据，使用独立密码加密。Windows 与 macOS 版本可以互相恢复加密备份。网页登录会话需要重新登录。</p><div class="actions">${button('backup', icon('shield') + '创建加密备份')}${button('restore', '恢复加密备份', '', '', busy())}</div></section>
     <section class="settings-section"><h2>导出资料</h2><p>导出全部信息为 JSON，包含登录密码、GitHub 密码、TOTP 密钥和 API Key 的明文值。用于迁移或自行处理，请将文件保存在可信位置。</p>${button('exportAll', '导出全部信息')}</section>
     <section class="settings-section"><h2>余额探测</h2><p>使用每个账号的独立网页登录会话，只读取账户余额，不同步或修改 API Key。定时任务会在应用运行且电脑唤醒时执行。</p><label class="check-label"><input type="checkbox" id="balanceProbeEnabled"${balanceProbe.isEnabled ? ' checked' : ''}><span>开启定时余额探测</span></label><label class="form-field probe-interval">探测周期<select id="balanceProbeInterval">${[6, 12, 24, 48, 72, 168].map((hours) => `<option value="${hours}"${balanceProbe.intervalHours === hours ? ' selected' : ''}>每 ${hours} 小时</option>`).join('')}</select></label><div class="actions">${button('saveBalanceProbeSettings', '保存探测设置', '', 'primary')}${button('probeAllBalances', '立即探测全部账号')}</div></section>
     <section class="settings-section"><h2>启动与自动签到</h2><p>开启账号的每日签到后，应用会在运行期间检查到期任务。电脑休眠或应用退出时暂停，重新启动或唤醒后补执行当天任务。</p><label class="check-label"><input type="checkbox" id="launchAtLogin"${state.launchAtLogin ? ' checked' : ''}${state.platform !== 'win32' ? ' disabled' : ''}><span>登录 Windows 时启动<span class="helper">便携版请将应用文件夹保存在固定位置。</span></span></label></section>
-    <section class="settings-section"><h2>本地数据</h2><p>Windows 使用当前用户的系统凭据保护机制加密本地资料。请使用加密备份在其他电脑或用户之间迁移。</p><code>${e(state.dataDirectory || '')}</code><p class="helper">API 账号聚合 ${e(state.version || '0.1.7')} · Windows 64 位</p></section>`;
+    <section class="settings-section"><h2>本地数据</h2><p>Windows 使用当前用户的系统凭据保护机制加密本地资料。请使用加密备份在其他电脑或用户之间迁移。</p><code>${e(state.dataDirectory || '')}</code><p class="helper">API 账号聚合 ${e(state.version || '0.1.8')} · Windows 64 位</p></section>`;
 }
 
 function updateBanner() {
