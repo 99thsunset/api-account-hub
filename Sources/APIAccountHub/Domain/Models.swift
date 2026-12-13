@@ -438,7 +438,10 @@ enum EndpointAddress {
         let isDefaultPort = (scheme == "https" && components.port == 443)
             || (scheme == "http" && components.port == 80)
         let port = components.port.flatMap { isDefaultPort ? nil : ":\($0)" } ?? ""
-        let normalizedHost = host.contains(":") ? "[\(host)]" : host
+        let unbracketedHost = host.hasPrefix("[") && host.hasSuffix("]")
+            ? String(host.dropFirst().dropLast())
+            : host
+        let normalizedHost = unbracketedHost.contains(":") ? "[\(unbracketedHost)]" : unbracketedHost
         return "\(scheme)://\(normalizedHost)\(port)"
     }
 

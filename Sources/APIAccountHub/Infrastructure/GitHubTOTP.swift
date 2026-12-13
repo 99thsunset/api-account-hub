@@ -14,7 +14,7 @@ enum GitHubTOTP {
         let normalized =
             secret
             .uppercased()
-            .filter { !$0.isWhitespace && $0 != "=" }
+            .filter { !$0.isWhitespace && $0 != "=" && $0 != "-" }
         guard !normalized.isEmpty,
             normalized.allSatisfy({ character in
                 character.isASCII
