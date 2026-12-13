@@ -156,7 +156,8 @@ async function exportJSON(input) {
       a.githubTOTPSecret = store.secret(`provider.${a.id}.agentrouter.github-totp`) ?? null;
       for (const k of a.keys) k.apiKey = store.secret(k.id) ?? null;
     }
-    contents = { version: 1, exportedAt: new Date().toISOString(), providers };
+    contents = { version: 1, exportedAt: new Date().toISOString(), providers,
+      communitySites: structuredClone(store.data.communitySites) };
   }
   const selected = await dialog.showSaveDialog(mainWindow, { title: '导出 JSON（包含所选范围的明文凭据）',
     defaultPath: name, filters: [{ name: 'JSON 文件', extensions: ['json'] }] });
@@ -205,6 +206,21 @@ async function action(name, input = {}) {
     if (input.kind === 'key' && key) return copySecret(store.secret(key.id));
     throw new Error('不支持的复制操作。');
   }
+  if (name === 'copyCommunitySite') {
+    const site = store.data.communitySites.find((entry) => entry.id === String(input.communitySiteID || '').toUpperCase());
+    if (!site) throw new Error('公益站目录项不存在，请刷新后重试。');
+    const value = input.field === 'invitationURL' ? site.invitationURL
+      : input.field === 'apiBaseURL' ? site.apiBaseURL : null;
+    if (!value) throw new Error('不支持的公益站地址。');
+    clipboard.writeText(value);
+    return { message: input.field === 'invitationURL' ? '已复制邀请链接。' : '已复制 API 调用地址。' };
+  }
+  if (name === 'openCommunityInvitation') {
+    const site = store.data.communitySites.find((entry) => entry.id === String(input.communitySiteID || '').toUpperCase());
+    if (!site) throw new Error('公益站目录项不存在，请刷新后重试。');
+    await shell.openExternal(site.invitationURL);
+    return { message: '已打开公益站邀请链接。' };
+  }
   if (name === 'exportJSON') return exportJSON(input);
   if (name === 'backup') {
     const snapshot = structuredClone(store.data);
@@ -224,9 +240,9 @@ async function action(name, input = {}) {
     const file = selected.filePaths[0];
     if (fs.statSync(file).size > backup.MAX_ARCHIVE) throw new Error('备份文件超过允许大小。');
     const snapshot = await backup.decrypt(fs.readFileSync(file), input.password);
-    const counts = d.summary(snapshot.providers);
+    const counts = d.summary(snapshot.providers, snapshot.communitySites);
     const confirmation = await dialog.showMessageBox(mainWindow, { type: 'warning', title: '确认恢复备份',
-      message: `将恢复 ${counts.providerCount} 个站点、${counts.accountCount} 个账号和 ${counts.keyCount} 个 Key。`,
+      message: `将恢复 ${counts.providerCount} 个站点、${counts.communitySiteCount} 个公益站目录项、${counts.accountCount} 个账号和 ${counts.keyCount} 个 Key。`,
       detail: '这会替换当前保存的全部资料和凭据，并清除当前账号的网页登录会话。建议先创建当前资料的加密备份。',
       buttons: ['取消', '替换并恢复'], defaultId: 0, cancelId: 0, noLink: true });
     if (confirmation.response !== 1) return { canceled: true };

@@ -25,6 +25,33 @@ function address(value, label = '地址') {
   return url.href.replace(/\/$/, '');
 }
 
+function invitationURL(value) {
+  const raw = text(value, '邀请链接', 4096);
+  let url;
+  try { url = new URL(raw); } catch { throw new Error('邀请链接需要完整的 http:// 或 https:// 地址。'); }
+  if (!['https:', 'http:'].includes(url.protocol) || !url.hostname || url.username || url.password) {
+    throw new Error('邀请链接需要有效的 HTTP 或 HTTPS 地址，不能包含用户名或密码。');
+  }
+  return url.href;
+}
+
+function invitationOrigin(value) {
+  const url = new URL(invitationURL(value));
+  return url.origin;
+}
+
+function communitySite(value) {
+  if (!value || typeof value !== 'object') throw new Error('公益站目录项无效。');
+  if (typeof value.id !== 'string' || !/^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i.test(value.id)) {
+    throw new Error('公益站目录标识无效。');
+  }
+  const createdAt = value.createdAt == null ? now()
+    : typeof value.createdAt === 'number' ? value.createdAt : (new Date(value.createdAt).getTime() - APPLE_EPOCH) / 1000;
+  if (!Number.isFinite(createdAt) || !Number.isFinite(toDate(createdAt).getTime())) throw new Error('公益站目录日期无效。');
+  return { id: value.id.toUpperCase(), invitationURL: invitationURL(value.invitationURL),
+    apiBaseURL: address(value.apiBaseURL, 'API 调用地址'), createdAt };
+}
+
 function endpoint(value = '') {
   if (typeof value !== 'string' || value.length > 2048 || value.startsWith('//') || /[\\#\u0000-\u0020]/.test(value)
     || /^[a-z][a-z\d+.-]*:/i.test(value)) throw new Error('同步或签到路径必须是官网同源的相对路径。');
@@ -86,6 +113,10 @@ function normalizeSnapshot(input) {
     }
     return [...new Set(value)];
   }
+  const communitySites = (input.communitySites ?? []).map(communitySite);
+  if (communitySites.length > 10000 || new Set(communitySites.map((site) => site.id)).size !== communitySites.length) {
+    throw new Error('公益站目录无效或包含重复标识。');
+  }
   const providers = input.providers.map((p) => {
     if (!p || !Array.isArray(p.accounts) || p.accounts.length > 2000) throw new Error('站点账号列表无效。');
     return { id: id(p.id, 0), name: text(p.name, '站点名称'), baseURL: address(p.baseURL, 'API 地址'),
@@ -123,15 +154,15 @@ function normalizeSnapshot(input) {
     seen.add(account);
     return { account, value: c.value };
   });
-  return { version: 1, createdAt: date(input.createdAt), providers, credentials };
+  return { version: 1, createdAt: date(input.createdAt), providers, communitySites, credentials };
 }
 
-function summary(providers) {
+function summary(providers, communitySites = []) {
   const accounts = providers.flatMap((p) => p.accounts);
   const keys = accounts.flatMap((a) => a.keys);
-  return { providerCount: providers.length, accountCount: accounts.length, keyCount: keys.length,
+  return { providerCount: providers.length, communitySiteCount: communitySites.length, accountCount: accounts.length, keyCount: keys.length,
     enabledKeyCount: keys.filter((k) => k.isEnabled).length };
 }
 
 module.exports = { now, uuid, toDate, sameDay, text, address, endpoint, checkInSettings, syncSettings,
-  credentialNames, normalizeSnapshot, summary, statuses };
+  invitationURL, invitationOrigin, communitySite, credentialNames, normalizeSnapshot, summary, statuses };

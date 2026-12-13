@@ -43,6 +43,7 @@ Sparkle 私钥保存在该仓库的 Actions Secret `SPARKLE_EDDSA_PRIVATE_KEY` �
 ## 功能
 
 - 默认打开工作台看板，汇总中转站、账号、API Key 与已启用密钥数量，并可直接进入站点详情。
+- 提供独立的公益站目录，每项只记录邀请链接和 API 调用地址；按邀请链接域名生成站点名称和官网地址，可一键创建中转站。目录随本地资料保存，并包含在加密备份和全部信息 JSON 导出中。
 - 添加、编辑和删除多个中转站，每个中转站维护一个官网地址和一个 API 请求地址。
 - 在每个中转站下创建多个账号，维护账号名称、登录账号和登录密码。
 - 每个账号可复制登录账号和登录密码。选择账号打开官网后，登录页面会尝试自动填入已保存的凭据；也可手动重新填入，不会自动提交表单。
@@ -70,7 +71,7 @@ Sparkle 私钥保存在该仓库的 Actions Secret `SPARKLE_EDDSA_PRIVATE_KEY` �
 
 ## 本地数据与密钥
 
-中转站名称、官网地址、API 请求地址、可选同步接口设置、账号名称、登录账号和 Key 标签保存在 `~/Library/Application Support/APIAccountHub/providers.json`。登录密码、GitHub 密码、TOTP 密钥和 API Key 实际值保存在 `~/Library/Application Support/APIAccountHub/Credentials/credentials.json`，该目录权限为 `700`，文件权限为 `600`。这些凭据未加密，同一 macOS 用户运行的其他程序仍可能读取，建议开启 FileVault。加密备份使用独立密码保护，不会改变日常凭据文件的存储格式。AgentRouter 登录模块只会在精确的 `https://github.com` 页面填入为该账号保存的 GitHub 凭据；普通服务商网页登录仍只填入登记官网同源的可见输入框，不会自动提交。
+中转站名称、官网地址、API 请求地址、可选同步接口设置、账号名称、登录账号和 Key 标签保存在 `~/Library/Application Support/APIAccountHub/providers.json`。公益站目录的邀请链接和 API 调用地址单独保存在同目录的 `community-sites.json`，目录和文件权限分别为 `700` 和 `600`。登录密码、GitHub 密码、TOTP 密钥和 API Key 实际值保存在 `~/Library/Application Support/APIAccountHub/Credentials/credentials.json`，该目录权限为 `700`，文件权限为 `600`。这些凭据未加密，同一 macOS 用户运行的其他程序仍可能读取，建议开启 FileVault。加密备份使用独立密码保护，不会改变日常凭据文件的存储格式。AgentRouter 登录模块只会在精确的 `https://github.com` 页面填入为该账号保存的 GitHub 凭据；普通服务商网页登录仍只填入登记官网同源的可见输入框，不会自动提交。
 
 应用不会读取或修改 macOS 钥匙串。升级前保存在钥匙串中的登录密码和 API Key 不会自动载入，请在账号资料和 API Key 编辑界面重新保存。原钥匙串条目会保留。
 

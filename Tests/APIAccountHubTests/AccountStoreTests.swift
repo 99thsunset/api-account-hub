@@ -18,6 +18,58 @@ final class AccountStoreTests: XCTestCase {
         }
     }
 
+    @MainActor
+    func testCommunitySiteCreatesProviderFromInviteOriginAndCanBeRemovedIndependently() throws {
+        let metadata = MemoryMetadataStore()
+        let store = AccountStore(metadataStore: metadata, secretVault: MemorySecretVault())
+
+        let siteID = try store.saveCommunitySite(
+            id: nil,
+            invitationURL: "https://www.community.example/register?invite=fixture",
+            apiBaseURL: "https://api.community.example/v1"
+        )
+        let site = try XCTUnwrap(store.communitySites.first)
+        XCTAssertEqual(site.id, siteID)
+        XCTAssertEqual(site.invitationURL, "https://www.community.example/register?invite=fixture")
+        XCTAssertEqual(site.apiBaseURL, "https://api.community.example/v1")
+        XCTAssertEqual(metadata.communitySites, [site])
+
+        let providerID = try store.createProvider(fromCommunitySiteID: siteID)
+        let provider = try XCTUnwrap(store.providers.first(where: { $0.id == providerID }))
+        XCTAssertEqual(provider.name, "community.example")
+        XCTAssertEqual(provider.websiteURL, "https://www.community.example")
+        XCTAssertEqual(provider.baseURL, "https://api.community.example/v1")
+        XCTAssertTrue(provider.accounts.isEmpty)
+
+        try store.removeCommunitySite(id: siteID)
+        XCTAssertTrue(store.communitySites.isEmpty)
+        XCTAssertEqual(store.providers, [provider])
+        XCTAssertTrue(metadata.communitySites.isEmpty)
+    }
+
+    @MainActor
+    func testCommunitySitePersistenceUsesOwnerOnlyFileAndReloads() throws {
+        let directoryURL = FileManager.default.temporaryDirectory
+            .appendingPathComponent("APIAccountHubCommunitySites-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: directoryURL) }
+
+        let repository = MetadataRepository(directoryURL: directoryURL)
+        let store = AccountStore(metadataStore: repository, secretVault: MemorySecretVault())
+        _ = try store.saveCommunitySite(
+            id: nil,
+            invitationURL: "https://community.example/invite?id=fixture",
+            apiBaseURL: "https://api.community.example/v1"
+        )
+
+        let fileURL = directoryURL.appendingPathComponent("community-sites.json")
+        let attributes = try FileManager.default.attributesOfItem(atPath: fileURL.path)
+        XCTAssertEqual((attributes[.posixPermissions] as? NSNumber)?.intValue, 0o600)
+        XCTAssertEqual(try repository.loadCommunitySites(), store.communitySites)
+
+        let reloaded = AccountStore(metadataStore: repository, secretVault: MemorySecretVault())
+        XCTAssertEqual(reloaded.communitySites, store.communitySites)
+    }
+
     func testPortalSyncSettingsAreStoredAndRejectExternalHosts() async throws {
         try await MainActor.run {
             let store = AccountStore(metadataStore: MemoryMetadataStore(), secretVault: MemorySecretVault())
@@ -482,6 +534,12 @@ final class AccountStoreTests: XCTestCase {
             githubTOTPSecret: "JBSWY3DPEHPK3PXP"
         )
         try store.addKey(providerID: providerID, accountID: accountID, name: "备份 Key", secret: "backup-key-secret")
+        let communitySiteID = try store.saveCommunitySite(
+            id: nil,
+            invitationURL: "https://community.example/invite?code=backup",
+            apiBaseURL: "https://api.community.example/v1"
+        )
+        let communitySite = try XCTUnwrap(store.communitySites.first)
         let backup = try await store.makeEncryptedBackup(password: password)
 
         let otherProviderID = try store.addProvider(
@@ -500,8 +558,10 @@ final class AccountStoreTests: XCTestCase {
 
         let summary = try await store.restoreEncryptedBackup(backup, password: password)
 
-        XCTAssertEqual(summary, BackupSummary(providers: store.providers))
+        XCTAssertEqual(summary, BackupSummary(providers: store.providers, communitySites: [communitySite]))
         XCTAssertEqual(store.providers.count, 1)
+        XCTAssertEqual(store.communitySites, [communitySite])
+        XCTAssertEqual(communitySite.id, communitySiteID)
         XCTAssertEqual(store.providers.first?.name, "备份站点")
         XCTAssertEqual(try store.loginPassword(for: accountID), "portal-password")
         XCTAssertEqual(try store.secret(for: try XCTUnwrap(store.providers.first?.accounts.first?.keys.first?.id)), "backup-key-secret")
@@ -509,6 +569,7 @@ final class AccountStoreTests: XCTestCase {
         XCTAssertEqual(try vault.read(account: "provider.\(accountID.uuidString).agentrouter.github-totp"), "JBSWY3DPEHPK3PXP")
         XCTAssertNil(try vault.read(account: temporaryKey.keychainAccount))
         XCTAssertEqual(metadata.providers, store.providers)
+        XCTAssertEqual(metadata.communitySites, store.communitySites)
     }
 
     @MainActor
@@ -567,6 +628,7 @@ final class AccountStoreTests: XCTestCase {
 
 private final class MemoryMetadataStore: ProviderMetadataStore {
     private(set) var providers: [RelayProvider] = []
+    private(set) var communitySites: [CommunitySite] = []
     var failSaves = false
 
     init(providers: [RelayProvider] = []) {
@@ -582,6 +644,13 @@ private final class MemoryMetadataStore: ProviderMetadataStore {
             throw MetadataStoreError.saveFailed
         }
         self.providers = providers
+    }
+
+    func loadCommunitySites() throws -> [CommunitySite] { communitySites }
+
+    func saveCommunitySites(_ sites: [CommunitySite]) throws {
+        if failSaves { throw MetadataStoreError.saveFailed }
+        communitySites = sites
     }
 }
 

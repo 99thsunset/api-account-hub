@@ -1,8 +1,10 @@
 'use strict';
 const { contextBridge, ipcRenderer } = require('electron');
-const allowed = new Set(['getState', 'saveProvider', 'deleteProvider', 'saveAccount', 'deleteAccount', 'saveKey',
+const allowed = new Set(['getState', 'saveProvider', 'deleteProvider', 'saveCommunitySite', 'deleteCommunitySite',
+  'createProviderFromCommunitySite', 'saveAccount', 'deleteAccount', 'saveKey',
   'deleteKey', 'setKeyEnabled', 'openPortal', 'copy', 'probe', 'sync', 'checkIn', 'backup', 'restore', 'exportJSON',
-  'launchAtLogin', 'checkForUpdates', 'downloadUpdate', 'installUpdate', 'openWindowsRelease']);
+  'launchAtLogin', 'checkForUpdates', 'downloadUpdate', 'installUpdate', 'openWindowsRelease', 'copyCommunitySite',
+  'openCommunityInvitation']);
 contextBridge.exposeInMainWorld('hub', {
   invoke: async (name, input = {}) => {
     if (!allowed.has(name)) throw new Error('不支持的操作。');

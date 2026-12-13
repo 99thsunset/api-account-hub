@@ -4,6 +4,7 @@ import Foundation
 enum AccountDataExport {
     static func allInformation(
         providers: [RelayProvider],
+        communitySites: [CommunitySite] = [],
         readSecret: (String) throws -> String?
     ) throws -> Data {
         let exportedProviders = try providers.map { provider in
@@ -20,7 +21,10 @@ enum AccountDataExport {
             }
             return ExportedProvider(metadata: provider, accounts: accounts)
         }
-        return try encoder().encode(AllInformationExport(providers: exportedProviders))
+        return try encoder().encode(AllInformationExport(
+            providers: exportedProviders,
+            communitySites: communitySites
+        ))
     }
 
     static func singleAPIKey(
@@ -67,6 +71,7 @@ private struct AllInformationExport: Encodable {
     let version = 1
     let exportedAt = Date.now
     var providers: [ExportedProvider]
+    var communitySites: [CommunitySite]
 }
 
 private struct SingleAPIKeyExport: Encodable {

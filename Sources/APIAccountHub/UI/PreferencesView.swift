@@ -119,7 +119,7 @@ struct PreferencesView: View {
                 }
 
                 if let backupSummary {
-                    Text("备份内容：\(backupSummary.providerCount) 个中转站、\(backupSummary.accountCount) 个账号、\(backupSummary.keyCount) 个 API Key。恢复会替换当前资料。")
+                    Text("备份内容：\(backupSummary.providerCount) 个中转站、\(backupSummary.communitySiteCount) 个公益站目录项、\(backupSummary.accountCount) 个账号、\(backupSummary.keyCount) 个 API Key。恢复会替换当前资料。")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
@@ -260,7 +260,7 @@ struct PreferencesView: View {
                 backupSummary = nil
                 encryptedBackup = nil
                 importPassword = ""
-                statusMessage = "已恢复 \(summary.providerCount) 个中转站、\(summary.accountCount) 个账号和 \(summary.keyCount) 个 API Key。"
+                statusMessage = "已恢复 \(summary.providerCount) 个中转站、\(summary.communitySiteCount) 个公益站目录项、\(summary.accountCount) 个账号和 \(summary.keyCount) 个 API Key。"
             } catch {
                 errorMessage = error.localizedDescription
             }

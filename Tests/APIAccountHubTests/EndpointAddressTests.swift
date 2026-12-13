@@ -47,6 +47,15 @@ final class EndpointAddressTests: XCTestCase {
         XCTAssertThrowsError(try EndpointAddress.normalizedWebsiteURL("https://example.com/?token=secret"))
     }
 
+    func testInvitationURLPreservesInvitePathAndQueryButRejectsCredentials() throws {
+        XCTAssertEqual(
+            try EndpointAddress.normalizedInvitationURL(" HTTPS://Invite.Example.com/join?code=abc#claim "),
+            "https://invite.example.com/join?code=abc#claim"
+        )
+        XCTAssertThrowsError(try EndpointAddress.normalizedInvitationURL("https://user:pass@example.com/invite"))
+        XCTAssertThrowsError(try EndpointAddress.normalizedInvitationURL("ftp://example.com/invite"))
+    }
+
     func testPortalSyncEndpointsMustStayOnTheWebsiteOrigin() throws {
         XCTAssertEqual(try EndpointAddress.normalizedPortalEndpoint(" /api/user/self "), "/api/user/self")
         XCTAssertEqual(try EndpointAddress.normalizedPortalEndpoint("api/tokens"), "api/tokens")

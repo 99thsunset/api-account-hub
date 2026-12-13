@@ -56,8 +56,19 @@ final class AccountDataExportTests: XCTestCase {
             account.agentRouterGitHubTOTPVaultAccount: "totp-fixture",
             key.keychainAccount: "key-fixture"
         ]
-        let data = try AccountDataExport.allInformation(providers: providers) { credentials[$0] }
+        let communitySites = [CommunitySite(
+            invitationURL: "https://community.example/join?code=fixture",
+            apiBaseURL: "https://api.community.example/v1",
+            createdAt: date
+        )]
+        let data = try AccountDataExport.allInformation(
+            providers: providers,
+            communitySites: communitySites
+        ) { credentials[$0] }
         let document = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        let exportedCommunitySites = try XCTUnwrap(document["communitySites"] as? [[String: Any]])
+        XCTAssertEqual(exportedCommunitySites.first?["invitationURL"] as? String, communitySites[0].invitationURL)
+        XCTAssertEqual(exportedCommunitySites.first?["apiBaseURL"] as? String, communitySites[0].apiBaseURL)
         let exportedProviders = try XCTUnwrap(document["providers"] as? [[String: Any]])
         let accounts = try XCTUnwrap(exportedProviders[0]["accounts"] as? [[String: Any]])
         XCTAssertEqual(accounts[0]["loginPassword"] as? String, "login-fixture")

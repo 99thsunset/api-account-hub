@@ -49,7 +49,8 @@ function find(ids) {
   const provider = state.providers.find((p) => p.id === ids.providerID);
   const account = provider?.accounts.find((a) => a.id === ids.accountID);
   const key = account?.keys.find((k) => k.id === ids.keyID);
-  return { provider, account, key };
+  const communitySite = (state.communitySites || []).find((site) => site.id === ids.communitySiteID);
+  return { provider, account, key, communitySite };
 }
 
 function mandatoryUpdatePage(update) {
@@ -109,6 +110,9 @@ function render() {
     <span class="provider-initial">${e([...p.name][0])}</span><span class="nav-name">${e(p.name)}</span><span class="nav-count">${p.accounts.length}</span></button>`).join('')
     || `<p class="sidebar-empty">${query ? '没有匹配的中转站' : '添加中转站，开始整理账号与密钥。'}</p>`;
   $('#dashboardNav').classList.toggle('active', route === 'dashboard');
+  $('#communitySitesNav').classList.toggle('active', route === 'communitySites');
+  if (route === 'communitySites') $('#communitySitesNav').setAttribute('aria-current', 'page');
+  else $('#communitySitesNav').removeAttribute('aria-current');
   $('#settingsNav').classList.toggle('active', route === 'settings');
   const updateLabel = update.phase === 'available' ? '发现新版本'
     : update.phase === 'checking' ? '正在检查更新…'
@@ -119,7 +123,8 @@ function render() {
   $('#updateNav').disabled = updateActionDisabled;
   $('#updateNav').classList.toggle('available', update.phase === 'available');
   $('#updateNav').setAttribute('aria-label', update.phase === 'available' ? `发现 Windows 版 ${update.availableVersion} 更新` : updateLabel);
-  const content = route === 'dashboard' ? dashboard() : route === 'settings' ? settings() : providerDetail();
+  const content = route === 'dashboard' ? dashboard() : route === 'communitySites' ? communityDirectory()
+    : route === 'settings' ? settings() : providerDetail();
   $('#main').innerHTML = updateBanner() + content;
   $('#main').scrollTop = scroll;
   if (focus) {
@@ -127,6 +132,22 @@ function render() {
     target?.focus();
     if (target?.setSelectionRange && selection != null) target.setSelectionRange(selection, selection);
   }
+}
+
+function communityDirectory() {
+  const sites = state.communitySites || [];
+  return header('公益站目录', '只保存邀请链接和 API 调用地址，选中后可快速创建中转站。',
+    button('addCommunitySite', `${icon('plus')}添加公益站`, '', 'primary', busy()))
+    + (sites.length ? `<div class="community-sites">${sites.map((site) => {
+      const ids = `data-community-site="${e(site.id)}"`;
+      let name = site.invitationURL;
+      try { name = new URL(site.invitationURL).hostname.replace(/^www\./i, ''); } catch { /* The store validates directory URLs. */ }
+      return `<article class="community-site"><div class="community-site-heading"><span class="provider-initial">${e([...name][0] || '公')}</span><div><h2>${e(name)}</h2><p>公益站</p></div><div class="actions">${button('editCommunitySite', '编辑', ids, 'small')}${button('deleteCommunitySite', '删除', ids, 'small danger')}</div></div>
+        <div class="community-site-address"><span>邀请链接</span><code>${e(site.invitationURL)}</code><div class="actions">${button('openCommunityInvitation', '打开', ids, 'small quiet')}${button('copyCommunityInvitation', '复制', ids, 'small quiet')}</div></div>
+        <div class="community-site-address"><span>API 调用地址</span><code>${e(site.apiBaseURL)}</code><div class="actions">${button('copyCommunityAPI', '复制', ids, 'small quiet')}</div></div>
+        <div class="community-site-footer">${button('createProviderFromCommunitySite', `${icon('plus')}创建中转站`, ids, 'primary')}</div></article>`;
+    }).join('')}</div>`
+      : `<section class="empty-state">${icon('globe')}<h2>添加常用公益站</h2><p>填写邀请链接和 API 调用地址。保存后可一键创建中转站，名称与官网地址会根据邀请链接自动生成。</p>${button('addCommunitySite', `${icon('plus')}添加公益站`, '', 'primary')}</section>`);
 }
 
 function dashboard() {
@@ -252,6 +273,14 @@ function providerForm(ids = {}) {
     + (p ? button('deleteProvider', '删除此站点及其账号', attrs(p.id), 'danger small') : ''));
 }
 
+function communitySiteForm(ids = {}) {
+  const site = (state.communitySites || []).find((value) => value.id === ids.communitySiteID);
+  showDialog({ kind: 'saveCommunitySite', communitySiteID: site?.id }, site ? '编辑公益站目录项' : '添加公益站',
+    field('invitationURL', '邀请链接', site?.invitationURL, { required: true, type: 'url', placeholder: 'https://example.com/register?aff=…', autofocus: true })
+    + field('apiBaseURL', 'API 调用地址', site?.apiBaseURL, { required: true, type: 'url', placeholder: 'https://api.example.com/v1', help: '填写接口根地址，创建的中转站会使用此地址测试 /models。' })
+    + '<p class="helper">目录仅保存以上两项。创建时使用邀请链接的域名作为站点名称，并使用域名根地址作为官网。</p>');
+}
+
 function accountForm(ids) {
   const { provider, account: a } = find(ids);
   const s = a?.checkInSettings || { hour: 9, minute: 0, mode: 'automatic' };
@@ -286,9 +315,11 @@ function backupForm(restore) {
 }
 
 function confirmDelete(kind, ids) {
-  const { provider, account, key } = find(ids);
-  const name = key?.name || account?.name || provider?.name;
-  showDialog({ kind, ...ids }, '确认删除', `<p>删除“${e(name)}”及其关联资料和凭据？此操作无法撤销。</p><p class="helper">建议在“数据与设置”中先创建加密备份。</p>`, '删除');
+  const { provider, account, key, communitySite } = find(ids);
+  const name = key?.name || account?.name || provider?.name || communitySite?.invitationURL;
+  const message = communitySite ? '只会删除目录项，不会影响已创建的中转站。'
+    : '此操作会同时删除关联资料和凭据，且无法撤销。建议先创建加密备份。';
+  showDialog({ kind, ...ids }, '确认删除', `<p>删除“${e(name)}”？</p><p class="helper">${message}</p>`, '删除');
 }
 
 function batchDialog(providerID) {
@@ -323,8 +354,19 @@ async function performBatchCheckIn() {
 
 const handlers = {
   dashboard: () => { route = 'dashboard'; render(); }, settings: () => { route = 'settings'; render(); },
+  communitySites: () => { route = 'communitySites'; render(); },
   provider: (ids) => { route = ids.providerID; $('#main').scrollTop = 0; render(); },
   addProvider: () => providerForm(), editProvider: (ids) => providerForm(ids),
+  addCommunitySite: () => communitySiteForm(), editCommunitySite: (ids) => communitySiteForm(ids),
+  deleteCommunitySite: (ids) => confirmDelete('deleteCommunitySite', ids),
+  openCommunityInvitation: (ids) => invoke('openCommunityInvitation', ids),
+  copyCommunityInvitation: (ids) => invoke('copyCommunitySite', { ...ids, field: 'invitationURL' }),
+  copyCommunityAPI: (ids) => invoke('copyCommunitySite', { ...ids, field: 'apiBaseURL' }),
+  createProviderFromCommunitySite: async (ids) => {
+    const result = await invoke('createProviderFromCommunitySite', ids);
+    route = result.createdProviderID;
+    render();
+  },
   addAccount: (ids) => accountForm(ids), editAccount: (ids) => accountForm(ids),
   addKey: (ids) => keyForm(ids), editKey: (ids) => keyForm(ids),
   deleteProvider: (ids) => confirmDelete('deleteProvider', ids), deleteAccount: (ids) => confirmDelete('deleteAccount', ids), deleteKey: (ids) => confirmDelete('deleteKey', ids),
@@ -350,7 +392,8 @@ const handlers = {
 document.addEventListener('click', async (event) => {
   const target = event.target.closest('[data-action]');
   if (!target || target.disabled) return;
-  const ids = { providerID: target.dataset.provider, accountID: target.dataset.account, keyID: target.dataset.key };
+  const ids = { providerID: target.dataset.provider, accountID: target.dataset.account, keyID: target.dataset.key,
+    communitySiteID: target.dataset.communitySite };
   try { await handlers[target.dataset.action]?.(ids); }
   catch (error) { notice(error.message, true); }
 });
@@ -373,6 +416,8 @@ $('#editorForm').addEventListener('submit', async (event) => {
     if (context.kind === 'saveProvider') {
       Object.assign(input, { name: value('name'), websiteURL: value('websiteURL'), baseURL: value('baseURL') });
       input.syncSettings = Object.fromEntries(['keysEndpoint', 'keysArrayPath', 'keyNamePath', 'keySecretPath', 'balanceEndpoint', 'balancePath', 'balanceUnitPath', 'modelsEndpoint', 'modelsArrayPath', 'modelNamePath'].map((key) => [key, value(key)]));
+    } else if (context.kind === 'saveCommunitySite') {
+      Object.assign(input, { communitySiteID: context.communitySiteID, invitationURL: value('invitationURL'), apiBaseURL: value('apiBaseURL') });
     } else if (context.kind === 'saveAccount') {
       const [hour, minute] = value('time').split(':').map(Number);
       Object.assign(input, { name: value('name'), loginUsername: value('loginUsername'), loginPassword: checked('clearLoginPassword') ? null : value('loginPassword'),
@@ -383,6 +428,7 @@ $('#editorForm').addEventListener('submit', async (event) => {
         githubTOTPSecret: checked('clearGitHubTOTP') ? null : value('githubTOTPSecret')
       });
     } else if (context.kind === 'saveKey') Object.assign(input, { name: value('name'), secret: value('secret') });
+    else if (context.kind === 'deleteCommunitySite') Object.assign(input, { communitySiteID: context.communitySiteID });
     else if (context.kind === 'backup' || context.kind === 'restore') {
       if (context.kind === 'backup' && value('password') !== value('confirmPassword')) throw new Error('两次输入的密码不一致。');
       input.password = value('password');

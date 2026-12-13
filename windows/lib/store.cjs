@@ -22,7 +22,7 @@ class Store {
     this.file = path.join(directory, 'state.enc.json');
     this.vault = vault;
     this.generation = 0;
-    this.data = { version: 1, createdAt: d.now(), providers: [], credentials: [] };
+    this.data = { version: 1, createdAt: d.now(), providers: [], communitySites: [], credentials: [] };
     if (fs.existsSync(this.file)) {
       if (fs.statSync(this.file).size > 48000000) throw new Error('本地资料超过允许大小。');
       try {
@@ -55,7 +55,8 @@ class Store {
       a.hasGitHubTOTP = !!this.secret(`provider.${a.id}.agentrouter.github-totp`);
       for (const k of a.keys) k.hasSecret = !!this.secret(k.id);
     }
-    return { providers, summary: d.summary(providers) };
+    return { providers, communitySites: structuredClone(this.data.communitySites),
+      summary: d.summary(providers, this.data.communitySites) };
   }
 
   find(providerID, accountID, keyID, data = this.data) {
@@ -107,8 +108,10 @@ class Store {
 
   mutate(action, input = {}) {
     if (!input || typeof input !== 'object') throw new Error('操作参数无效。');
-    const allowed = new Set(['saveProvider', 'deleteProvider', 'saveAccount', 'deleteAccount', 'saveKey', 'deleteKey', 'setKeyEnabled']);
+    const allowed = new Set(['saveProvider', 'deleteProvider', 'saveCommunitySite', 'deleteCommunitySite',
+      'createProviderFromCommunitySite', 'saveAccount', 'deleteAccount', 'saveKey', 'deleteKey', 'setKeyEnabled']);
     if (!allowed.has(action)) throw new Error('不支持的资料操作。');
+    let createdProviderID;
     this.transaction((next) => {
       const putSecret = (name, value) => {
         if (value === undefined || value === '') return;
@@ -118,7 +121,30 @@ class Store {
           next.credentials.push({ account: name, value });
         }
       };
-      if (action === 'saveProvider') {
+      if (action === 'saveCommunitySite') {
+        const current = next.communitySites.find((site) => site.id === String(input.communitySiteID || '').toUpperCase());
+        const normalized = d.communitySite({ id: input.communitySiteID || d.uuid(),
+          invitationURL: input.invitationURL, apiBaseURL: input.apiBaseURL,
+          createdAt: input.createdAt ?? current?.createdAt ?? d.now() });
+        const index = next.communitySites.findIndex((site) => site.id === normalized.id);
+        if (index < 0) next.communitySites.push(normalized);
+        else next.communitySites[index] = normalized;
+      } else if (action === 'deleteCommunitySite') {
+        if (typeof input.communitySiteID !== 'string'
+          || !next.communitySites.some((site) => site.id === input.communitySiteID.toUpperCase())) {
+          throw new Error('公益站目录项不存在，请刷新后重试。');
+        }
+        next.communitySites = next.communitySites.filter((site) => site.id !== input.communitySiteID.toUpperCase());
+      } else if (action === 'createProviderFromCommunitySite') {
+        const site = next.communitySites.find((entry) => entry.id === String(input.communitySiteID || '').toUpperCase());
+        if (!site) throw new Error('公益站目录项不存在，请刷新后重试。');
+        const invitation = new URL(site.invitationURL);
+        const name = invitation.hostname.replace(/^www\./i, '') || invitation.hostname;
+        const provider = { id: d.uuid(), name, baseURL: site.apiBaseURL, websiteURL: invitation.origin,
+          syncSettings: d.syncSettings(), createdAt: d.now(), accounts: [] };
+        next.providers.push(provider);
+        createdProviderID = provider.id;
+      } else if (action === 'saveProvider') {
         const p = input.providerID ? this.find(input.providerID, null, null, next).provider
           : { id: d.uuid(), createdAt: d.now(), accounts: [] };
         p.name = d.text(input.name, '站点名称');
@@ -168,7 +194,7 @@ class Store {
       const remaining = d.credentialNames(next.providers);
       next.credentials = next.credentials.filter((c) => remaining.has(c.account));
     });
-    return this.state();
+    return { ...this.state(), ...(createdProviderID ? { createdProviderID } : {}) };
   }
 }
 

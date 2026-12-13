@@ -6,6 +6,8 @@ struct ContentView: View {
 
     @State private var selectedDestination: SidebarDestination? = .workbench
     @State private var providerEditor: ProviderEditorRoute?
+    @State private var communitySiteEditor: CommunitySiteEditorRoute?
+    @State private var pendingDeleteCommunitySite: CommunitySite?
     @State private var pendingDeleteProvider: RelayProvider?
     @State private var errorMessage: String?
     @State private var showsError = false
@@ -71,6 +73,15 @@ struct ContentView: View {
                 }
             }
         }
+        .sheet(item: $communitySiteEditor) { route in
+            CommunitySiteEditorSheet(existingSite: route.site) { id, invitationURL, apiBaseURL in
+                _ = try store.saveCommunitySite(
+                    id: id,
+                    invitationURL: invitationURL,
+                    apiBaseURL: apiBaseURL
+                )
+            }
+        }
         .sheet(isPresented: $showsBatchCheckIn) {
             BatchCheckInSheet(store: store)
         }
@@ -94,6 +105,20 @@ struct ContentView: View {
             }
         } message: {
             Text("该中转站下的账号、登录密码和 API Key 会从应用列表及本机凭据库中删除。旧钥匙串条目会保留。")
+        }
+        .confirmationDialog(
+            "删除这个公益站目录项？",
+            isPresented: isConfirmingCommunitySiteDeletion,
+            titleVisibility: .visible
+        ) {
+            Button("删除目录项", role: .destructive) {
+                guard let site = pendingDeleteCommunitySite else { return }
+                perform { try store.removeCommunitySite(id: site.id) }
+                pendingDeleteCommunitySite = nil
+            }
+            Button("取消", role: .cancel) { pendingDeleteCommunitySite = nil }
+        } message: {
+            Text("只会移除公益站目录记录，不会影响已创建的中转站。")
         }
         .alert("操作失败", isPresented: $showsError) {
             Button("好", role: .cancel) { errorMessage = nil }
@@ -162,6 +187,10 @@ struct ContentView: View {
                     Label("工作台", systemImage: "square.grid.2x2.fill")
                         .tag(SidebarDestination.workbench)
                         .listRowSeparator(.hidden)
+
+                    Label("公益站目录", systemImage: "heart.text.square")
+                        .tag(SidebarDestination.communitySites)
+                        .listRowSeparator(.hidden)
                 }
 
                 Section {
@@ -191,14 +220,14 @@ struct ContentView: View {
                     perform {
                         try DataExportPanel.save(
                             name: "API账号聚合全部信息",
-                            message: "JSON 文件包含全部站点、账号、密码、API Key、GitHub 凭据和设置，凭据以明文保存。",
+                            message: "JSON 文件包含全部站点、公益站目录、账号、密码、API Key、GitHub 凭据和设置，凭据以明文保存。",
                             makeData: store.exportAllInformation
                         )
                     }
                 } label: {
                     Label("导出全部信息", systemImage: "square.and.arrow.up")
                 }
-                .disabled(store.startupError != nil || store.providers.isEmpty)
+                .disabled(store.startupError != nil || (store.providers.isEmpty && store.communitySites.isEmpty))
                 .help("导出全部信息（JSON）")
 
                 Button(action: beginAddingProvider) {
@@ -265,6 +294,19 @@ struct ContentView: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(HubTheme.canvas)
+        } else if selectedDestination == .communitySites {
+            CommunitySiteDirectoryView(
+                sites: store.communitySites,
+                onAdd: { communitySiteEditor = CommunitySiteEditorRoute(site: nil) },
+                onEdit: { communitySiteEditor = CommunitySiteEditorRoute(site: $0) },
+                onCreateProvider: { site in
+                    perform {
+                        let providerID = try store.createProvider(fromCommunitySiteID: site.id)
+                        selectedDestination = .provider(providerID)
+                    }
+                },
+                onDelete: { pendingDeleteCommunitySite = $0 }
+            )
         } else if selectedDestination == .workbench {
             WorkbenchDashboardView(
                 providers: store.providers,
@@ -300,6 +342,13 @@ struct ContentView: View {
         Binding(
             get: { pendingDeleteProvider != nil },
             set: { if !$0 { pendingDeleteProvider = nil } }
+        )
+    }
+
+    private var isConfirmingCommunitySiteDeletion: Binding<Bool> {
+        Binding(
+            get: { pendingDeleteCommunitySite != nil },
+            set: { if !$0 { pendingDeleteCommunitySite = nil } }
         )
     }
 
@@ -350,7 +399,13 @@ private struct ProviderEditorRoute: Identifiable {
 
 private enum SidebarDestination: Hashable {
     case workbench
+    case communitySites
     case provider(UUID)
+}
+
+private struct CommunitySiteEditorRoute: Identifiable {
+    var site: CommunitySite?
+    var id = UUID()
 }
 
 private struct ProviderSidebarRow: View {

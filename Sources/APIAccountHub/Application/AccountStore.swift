@@ -5,6 +5,7 @@ import WebKit
 @MainActor
 final class AccountStore: ObservableObject {
     @Published private(set) var providers: [RelayProvider] = []
+    @Published private(set) var communitySites: [CommunitySite] = []
     @Published private(set) var connectionStates: [UUID: ConnectionState] = [:]
     @Published private(set) var loginPasswordAvailability: [UUID: CredentialAvailability] = [:]
     @Published private(set) var githubPasswordAvailability: [UUID: CredentialAvailability] = [:]
@@ -73,10 +74,12 @@ final class AccountStore: ObservableObject {
         do {
             try recoverPendingRestore()
             providers = try metadataStore.load()
+            communitySites = try metadataStore.loadCommunitySites()
             refreshLoginPasswordAvailability()
             startupError = nil
         } catch {
             providers = []
+            communitySites = []
             loginPasswordAvailability = [:]
             githubPasswordAvailability = [:]
             githubTOTPAvailability = [:]
@@ -98,6 +101,53 @@ final class AccountStore: ObservableObject {
 
         try commit(providers + [provider])
         return provider.id
+    }
+
+    @discardableResult
+    func saveCommunitySite(id: UUID?, invitationURL: String, apiBaseURL: String) throws -> UUID {
+        try ensureWritable()
+        let cleanInvitationURL = try EndpointAddress.normalizedInvitationURL(invitationURL)
+        let cleanAPIBaseURL = try EndpointAddress.normalizedBaseURL(apiBaseURL)
+        var updatedSites = communitySites
+
+        if let id {
+            guard let index = updatedSites.firstIndex(where: { $0.id == id }) else {
+                throw AccountStoreError.communitySiteNotFound
+            }
+            updatedSites[index].invitationURL = cleanInvitationURL
+            updatedSites[index].apiBaseURL = cleanAPIBaseURL
+        } else {
+            updatedSites.append(CommunitySite(
+                invitationURL: cleanInvitationURL,
+                apiBaseURL: cleanAPIBaseURL
+            ))
+        }
+
+        try metadataStore.saveCommunitySites(updatedSites)
+        communitySites = updatedSites
+        return id ?? updatedSites[updatedSites.count - 1].id
+    }
+
+    func removeCommunitySite(id: UUID) throws {
+        try ensureWritable()
+        guard communitySites.contains(where: { $0.id == id }) else {
+            throw AccountStoreError.communitySiteNotFound
+        }
+        let updatedSites = communitySites.filter { $0.id != id }
+        try metadataStore.saveCommunitySites(updatedSites)
+        communitySites = updatedSites
+    }
+
+    func createProvider(fromCommunitySiteID id: UUID) throws -> UUID {
+        guard let site = communitySites.first(where: { $0.id == id }),
+              let websiteURL = site.providerWebsiteURL else {
+            throw AccountStoreError.communitySiteNotFound
+        }
+        return try addProvider(
+            name: site.suggestedProviderName,
+            baseURL: site.apiBaseURL,
+            websiteURL: websiteURL
+        )
     }
 
     func updateProvider(
@@ -207,7 +257,11 @@ final class AccountStore: ObservableObject {
 
     func exportAllInformation() throws -> Data {
         try ensureWritable()
-        return try AccountDataExport.allInformation(providers: providers, readSecret: secretVault.read)
+        return try AccountDataExport.allInformation(
+            providers: providers,
+            communitySites: communitySites,
+            readSecret: secretVault.read
+        )
     }
 
     func exportAPIKey(id: UUID) throws -> Data {
@@ -236,6 +290,7 @@ final class AccountStore: ObservableObject {
             version: 1,
             createdAt: .now,
             providers: providers,
+            communitySites: communitySites,
             credentials: credentials
         )
         return try await Task.detached(priority: .userInitiated) {
@@ -247,7 +302,7 @@ final class AccountStore: ObservableObject {
         let snapshot = try await Task.detached(priority: .userInitiated) {
             try BackupArchive.decrypt(data, password: password)
         }.value
-        return BackupSummary(providers: snapshot.providers)
+        return BackupSummary(providers: snapshot.providers, communitySites: snapshot.communitySites)
     }
 
     func restoreEncryptedBackup(_ data: Data, password: String) async throws -> BackupSummary {
@@ -259,6 +314,7 @@ final class AccountStore: ObservableObject {
         try ensureWritable()
 
         let previousProviders = providers
+        let previousCommunitySites = communitySites
         let previousAccounts = credentialAccounts(in: providers)
         let restoredAccounts = credentialAccounts(in: snapshot.providers)
         let affectedAccounts = Array(Set(previousAccounts).union(restoredAccounts)).sorted()
@@ -271,6 +327,7 @@ final class AccountStore: ObservableObject {
 
         let restoreState = BackupRestoreState(
             providers: previousProviders,
+            communitySites: previousCommunitySites,
             credentials: credentialSnapshots.compactMap { snapshot in
                 snapshot.value.map { BackupCredential(account: snapshot.account, value: $0) }
             },
@@ -294,6 +351,7 @@ final class AccountStore: ObservableObject {
         bulkTestingKeyIDs = []
 
         var metadataWasSaved = false
+        var communitySitesSaveAttempted = false
         do {
             for account in affectedAccounts {
                 if let value = restoredCredentials[account] {
@@ -304,11 +362,16 @@ final class AccountStore: ObservableObject {
             }
             try metadataStore.save(snapshot.providers)
             metadataWasSaved = true
+            communitySitesSaveAttempted = true
+            try metadataStore.saveCommunitySites(snapshot.communitySites)
             try metadataStore.finishRestore()
         } catch {
             do {
                 try restoreCredentialSnapshots(credentialSnapshots)
                 if metadataWasSaved { try metadataStore.save(previousProviders) }
+                if communitySitesSaveAttempted {
+                    try metadataStore.saveCommunitySites(previousCommunitySites)
+                }
                 try metadataStore.finishRestore()
             } catch {
                 startupError = "恢复备份未完成，请点击重新载入以恢复本地资料。"
@@ -326,6 +389,7 @@ final class AccountStore: ObservableObject {
         checkInErrorDates = [:]
         pendingAgentRouterOAuthAccountIDs = []
         providers = snapshot.providers
+        communitySites = snapshot.communitySites
         refreshLoginPasswordAvailability()
         for accountID in previousAccountIDs.union(restoredAccountIDs) {
             removePortalSession(accountID: accountID)
@@ -333,7 +397,7 @@ final class AccountStore: ObservableObject {
         checkInErrors = [:]
         checkInErrorDates = [:]
 
-        return BackupSummary(providers: snapshot.providers)
+        return BackupSummary(providers: snapshot.providers, communitySites: snapshot.communitySites)
     }
 
     private func recoverPendingRestore() throws {
@@ -347,6 +411,7 @@ final class AccountStore: ObservableObject {
         }
         try restoreCredentialSnapshots(snapshots)
         try metadataStore.save(state.providers)
+        try metadataStore.saveCommunitySites(state.communitySites)
         try metadataStore.finishRestore()
     }
 
@@ -1514,6 +1579,7 @@ enum AccountStoreError: LocalizedError {
     case providerNotFound
     case accountNotFound
     case keyNotFound
+    case communitySiteNotFound
     case loginUsernameUnavailable
     case wrongWebsiteOrigin
     case secretUnavailable
@@ -1534,6 +1600,8 @@ enum AccountStoreError: LocalizedError {
             return "找不到该账号，请刷新后重试。"
         case .keyNotFound:
             return "找不到该 API Key，请刷新后重试。"
+        case .communitySiteNotFound:
+            return "找不到该公益站记录，请刷新后重试。"
         case .loginUsernameUnavailable:
             return "请先在账号资料中填写登录账号。"
         case .wrongWebsiteOrigin:

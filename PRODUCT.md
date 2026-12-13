@@ -23,6 +23,7 @@ Keep API relay addresses and their keys organized in one local desktop tool. Suc
 ## Capabilities and Constraints
 
 - The default workbench summarizes provider, account, API key, and enabled-key counts, and links each provider to its detail view.
+- A separate community-site directory stores only each invitation URL and API request URL; creating a provider derives its display name from the invitation host and its website URL from that host's origin. Directory entries are included in local persistence, encrypted backups, and full JSON exports.
 - A relay service has one official website and one API request URL.
 - Each relay service contains multiple named accounts, and each account can contain multiple named API keys.
 - An account can store its display name, login username, and login password.

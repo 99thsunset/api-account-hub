@@ -44,6 +44,39 @@ test('URL 校验保留路径前缀，并拒绝凭据、查询参数和非 HTTP �
   for (const value of ['//evil.test/api', '/\\evil.test', 'https://evil.test', '/api#test', ' /api']) assert.throws(() => d.endpoint(value));
 });
 
+test('公益站目录保留邀请参数，只根据邀请链接创建站点官网', (t) => {
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'iapi-community-site-test-'));
+  t.after(() => fs.rmSync(directory, { recursive: true, force: true }));
+  const store = new Store(directory, vault());
+  const communitySiteID = d.uuid();
+  store.mutate('saveCommunitySite', { communitySiteID, invitationURL: 'https://www.community.example/join?invite=fixture#start',
+    apiBaseURL: 'https://api.community.example/v1' });
+  const site = store.state().communitySites[0];
+  assert.equal(site.invitationURL, 'https://www.community.example/join?invite=fixture#start');
+  assert.equal(site.apiBaseURL, 'https://api.community.example/v1');
+  assert.throws(() => store.mutate('saveCommunitySite', { communitySiteID: d.uuid(),
+    invitationURL: 'https://user:pass@community.example/join', apiBaseURL: 'https://api.community.example/v1' }));
+
+  const created = store.mutate('createProviderFromCommunitySite', { communitySiteID });
+  assert.equal(created.providers[0].name, 'community.example');
+  assert.equal(created.providers[0].websiteURL, 'https://www.community.example');
+  assert.equal(created.providers[0].baseURL, site.apiBaseURL);
+  assert.deepEqual(created.providers[0].accounts, []);
+  assert.deepEqual(new Store(directory, store.vault).state().communitySites, [site]);
+
+  store.mutate('deleteCommunitySite', { communitySiteID });
+  assert.equal(store.state().communitySites.length, 0);
+  assert.equal(store.state().providers.length, 1);
+});
+
+test('公益站邀请链接接受查询参数但限定 HTTP 与 HTTPS', () => {
+  assert.equal(d.invitationURL('HTTPS://Community.Example/join?code=abc'), 'https://community.example/join?code=abc');
+  assert.equal(d.invitationOrigin('https://community.example/join?code=abc'), 'https://community.example');
+  for (const value of ['ftp://community.example/join', 'https://user:pass@community.example/join']) {
+    assert.throws(() => d.invitationURL(value));
+  }
+});
+
 test('备份规范化兼容 Swift 日期与缺省字段，拒绝重复标识和游离凭据', () => {
   const source = fixture();
   source.providers[0].accounts[0].checkInSettings = null;

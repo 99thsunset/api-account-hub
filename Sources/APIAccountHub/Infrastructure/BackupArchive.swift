@@ -12,16 +12,50 @@ struct AccountHubBackupSnapshot: Codable, Sendable {
     var version: Int
     var createdAt: Date
     var providers: [RelayProvider]
+    var communitySites: [CommunitySite]
     var credentials: [BackupCredential]
+
+    init(
+        version: Int,
+        createdAt: Date,
+        providers: [RelayProvider],
+        communitySites: [CommunitySite] = [],
+        credentials: [BackupCredential]
+    ) {
+        self.version = version
+        self.createdAt = createdAt
+        self.providers = providers
+        self.communitySites = communitySites
+        self.credentials = credentials
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case version
+        case createdAt
+        case providers
+        case communitySites
+        case credentials
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        version = try container.decode(Int.self, forKey: .version)
+        createdAt = try container.decode(Date.self, forKey: .createdAt)
+        providers = try container.decode([RelayProvider].self, forKey: .providers)
+        communitySites = try container.decodeIfPresent([CommunitySite].self, forKey: .communitySites) ?? []
+        credentials = try container.decode([BackupCredential].self, forKey: .credentials)
+    }
 }
 
 struct BackupSummary: Equatable, Sendable {
     var providerCount: Int
+    var communitySiteCount: Int
     var accountCount: Int
     var keyCount: Int
 
-    init(providers: [RelayProvider]) {
+    init(providers: [RelayProvider], communitySites: [CommunitySite] = []) {
         providerCount = providers.count
+        communitySiteCount = communitySites.count
         accountCount = providers.reduce(0) { $0 + $1.accounts.count }
         keyCount = providers.reduce(0) { total, provider in
             total + provider.accounts.reduce(0) { $0 + $1.keys.count }
@@ -140,11 +174,23 @@ enum BackupArchive {
         guard snapshot.providers.count <= 1_000 else {
             throw BackupArchiveError.invalidContents
         }
+        guard snapshot.communitySites.count <= 10_000 else {
+            throw BackupArchiveError.invalidContents
+        }
 
         var providerIDs = Set<UUID>()
         var accountIDs = Set<UUID>()
         var keyIDs = Set<UUID>()
+        var communitySiteIDs = Set<UUID>()
         var credentialAccounts = Set<String>()
+
+        for site in snapshot.communitySites {
+            guard communitySiteIDs.insert(site.id).inserted,
+                  (try? EndpointAddress.normalizedInvitationURL(site.invitationURL)) != nil,
+                  (try? EndpointAddress.normalizedBaseURL(site.apiBaseURL)) != nil else {
+                throw BackupArchiveError.invalidContents
+            }
+        }
 
         for provider in snapshot.providers {
             guard providerIDs.insert(provider.id).inserted,

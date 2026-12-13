@@ -1,5 +1,37 @@
 import Foundation
 
+struct CommunitySite: Identifiable, Codable, Equatable, Sendable {
+    var id: UUID
+    var invitationURL: String
+    var apiBaseURL: String
+    var createdAt: Date
+
+    init(
+        id: UUID = UUID(),
+        invitationURL: String,
+        apiBaseURL: String,
+        createdAt: Date = .now
+    ) {
+        self.id = id
+        self.invitationURL = invitationURL
+        self.apiBaseURL = apiBaseURL
+        self.createdAt = createdAt
+    }
+
+    var host: String {
+        URLComponents(string: invitationURL)?.host ?? invitationURL
+    }
+
+    var suggestedProviderName: String {
+        let value = host
+        return value.hasPrefix("www.") ? String(value.dropFirst(4)) : value
+    }
+
+    var providerWebsiteURL: String? {
+        try? EndpointAddress.normalizedOrigin(invitationURL)
+    }
+}
+
 struct RelayProvider: Identifiable, Codable, Equatable, Sendable {
     var id: UUID
     var name: String
@@ -363,6 +395,33 @@ enum PortalKeySyncStatus: String, Codable, Sendable {
 }
 
 enum EndpointAddress {
+    static func normalizedInvitationURL(_ value: String) throws -> String {
+        let trimmedValue = value.trimmingCharacters(in: .whitespacesAndNewlines)
+
+        guard var components = URLComponents(string: trimmedValue),
+              let scheme = components.scheme?.lowercased(),
+              scheme == "https" || scheme == "http",
+              let host = components.host,
+              !host.isEmpty,
+              components.user == nil,
+              components.password == nil,
+              components.url != nil else {
+            throw EndpointAddressError.invalidInvitationURL
+        }
+
+        components.scheme = scheme
+        components.host = host.lowercased()
+        if (scheme == "https" && components.port == 443) || (scheme == "http" && components.port == 80) {
+            components.port = nil
+        }
+
+        guard let normalizedURL = components.string else {
+            throw EndpointAddressError.invalidInvitationURL
+        }
+
+        return normalizedURL
+    }
+
     static func normalizedOrigin(_ value: String) throws -> String {
         guard let components = URLComponents(string: value),
               let scheme = components.scheme?.lowercased(),
@@ -469,6 +528,7 @@ enum EndpointAddress {
 enum EndpointAddressError: LocalizedError {
     case invalidBaseURL
     case invalidWebsiteURL
+    case invalidInvitationURL
     case missingWebsiteURL
     case invalidPortalEndpoint
 
@@ -478,6 +538,8 @@ enum EndpointAddressError: LocalizedError {
             return "请输入有效的 HTTP 或 HTTPS 地址，不要在地址中填写账号、密钥、查询参数或片段。"
         case .invalidWebsiteURL:
             return "请输入有效的官网 HTTP 或 HTTPS 地址，不要在地址中填写账号、密码、查询参数或片段。"
+        case .invalidInvitationURL:
+            return "请输入有效的 HTTP 或 HTTPS 邀请链接。"
         case .missingWebsiteURL:
             return "请填写服务商官网地址。"
         case .invalidPortalEndpoint:

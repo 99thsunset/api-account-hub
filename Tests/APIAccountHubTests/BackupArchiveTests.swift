@@ -28,11 +28,16 @@ final class BackupArchiveTests: XCTestCase {
             websiteURL: "https://portal.example.com",
             accounts: [account]
         )
+        let communitySite = CommunitySite(
+            invitationURL: "https://community.example/invite?code=fixture",
+            apiBaseURL: "https://api.community.example/v1"
+        )
         let secret = "backup-api-secret-fixture"
         let snapshot = AccountHubBackupSnapshot(
             version: 1,
             createdAt: .now,
             providers: [provider],
+            communitySites: [communitySite],
             credentials: [
                 BackupCredential(account: account.loginPasswordKeychainAccount, value: "backup-login-fixture"),
                 BackupCredential(account: account.keys[0].keychainAccount, value: secret)
@@ -45,6 +50,7 @@ final class BackupArchiveTests: XCTestCase {
         XCTAssertFalse(String(decoding: encrypted, as: UTF8.self).contains(secret))
         let restored = try BackupArchive.decrypt(encrypted, password: password)
         XCTAssertEqual(restored.providers, [provider])
+        XCTAssertEqual(restored.communitySites, [communitySite])
         XCTAssertEqual(restored.credentials, snapshot.credentials)
     }
 
