@@ -30,5 +30,20 @@ jobs:
         with:
           node-version: "24"
       - run: swift test
+        env:
+          SWIFT_BACKTRACE: enable=yes,interactive=no
+      - name: Capture test crash backtraces
+        if: failure()
+        run: |
+          mkdir -p .build/test-diagnostics
+          xcrun lldb --batch -o run -o 'thread backtrace all' -- \
+            "$(xcrun --find xctest)" .build/debug/APIAccountHubPackageTests.xctest \
+            > .build/test-diagnostics/backtrace.txt 2>&1
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: macOS-test-diagnostics
+          path: .build/test-diagnostics/
+          if-no-files-found: ignore
       - run: node --test Tests/PortalCheckInJavaScriptTests/*.test.cjs
       - run: python3 -m unittest discover -s Tests/ReleaseTests -p 'test_*.py'
