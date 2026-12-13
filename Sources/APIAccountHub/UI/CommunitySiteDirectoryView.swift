@@ -3,25 +3,56 @@ import SwiftUI
 
 struct CommunitySiteDirectoryView: View {
     let sites: [CommunitySite]
+    let updatedAt: Date?
+    let isRefreshing: Bool
+    let statusMessage: String?
+    let onRefresh: () -> Void
     let onCreateProvider: (CommunitySite) -> Void
+
+    @State private var copiedAddressTitle: String?
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 22) {
-                VStack(alignment: .leading, spacing: 7) {
-                    Text("公益站目录")
-                        .modifier(HubTheme.scaledFont(size: 27, weight: .semibold, design: .rounded))
-                        .foregroundStyle(.primary)
-                    Text("软件预置并维护公益站目录，可直接创建中转站。")
-                        .modifier(HubTheme.scaledFont(size: 12))
-                        .foregroundStyle(.secondary)
+                HStack(alignment: .top, spacing: 16) {
+                    VStack(alignment: .leading, spacing: 7) {
+                        Text("公益站目录")
+                            .modifier(HubTheme.scaledFont(size: 27, weight: .semibold, design: .rounded))
+                            .foregroundStyle(.primary)
+                        Text("目录会自动更新。站点地址已隐藏，点击复制后粘贴即可查看。")
+                            .modifier(HubTheme.scaledFont(size: 12))
+                            .foregroundStyle(.secondary)
+                        if let updatedAt {
+                            Text("最近更新：\(updatedAt.formatted(date: .abbreviated, time: .shortened))")
+                                .modifier(HubTheme.scaledFont(size: 11))
+                                .foregroundStyle(.tertiary)
+                        }
+                        if let statusMessage {
+                            Text(statusMessage)
+                                .modifier(HubTheme.scaledFont(size: 11))
+                                .foregroundStyle(.secondary)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                    }
+
+                    Spacer(minLength: 8)
+
+                    Button(action: onRefresh) {
+                        if isRefreshing {
+                            ProgressView()
+                                .controlSize(.small)
+                        } else {
+                            Label("刷新目录", systemImage: "arrow.clockwise")
+                        }
+                    }
+                    .disabled(isRefreshing)
                 }
 
                 if sites.isEmpty {
                     ContentUnavailableView {
                         Label("当前没有可用公益站", systemImage: "heart.text.square")
                     } description: {
-                        Text("公益站目录由软件维护更新，请稍后再试。")
+                        Text("请检查网络连接后刷新目录。")
                     }
                     .frame(maxWidth: .infinity, minHeight: 340)
                     .background(HubTheme.surface, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
@@ -63,8 +94,8 @@ struct CommunitySiteDirectoryView: View {
                 Spacer(minLength: 5)
             }
 
-            addressRow(title: "邀请链接", value: site.invitationURL, canOpen: true)
-            addressRow(title: "API 调用地址", value: site.apiBaseURL, canOpen: false)
+            addressRow(title: "邀请链接", value: site.invitationURL)
+            addressRow(title: "API 调用地址", value: site.apiBaseURL)
 
             HStack {
                 Spacer()
@@ -85,35 +116,27 @@ struct CommunitySiteDirectoryView: View {
         }
     }
 
-    private func addressRow(title: String, value: String, canOpen: Bool) -> some View {
+    private func addressRow(title: String, value: String) -> some View {
         HStack(alignment: .top, spacing: 12) {
             Text(title)
                 .modifier(HubTheme.scaledFont(size: 11, weight: .medium))
                 .foregroundStyle(.secondary)
                 .frame(width: 82, alignment: .leading)
 
-            Text(value)
-                .modifier(HubTheme.scaledFont(size: 11, weight: .regular, design: .monospaced))
-                .foregroundStyle(.primary)
-                .textSelection(.enabled)
+            Text("地址已隐藏 · 复制后粘贴查看")
+                .modifier(HubTheme.scaledFont(size: 11))
+                .foregroundStyle(.tertiary)
                 .frame(maxWidth: .infinity, alignment: .leading)
-
-            if canOpen, let url = URL(string: value) {
-                Link(destination: url) {
-                    Image(systemName: "arrow.up.right.square")
-                }
-                .help("打开邀请链接")
-            }
 
             Button {
                 NSPasteboard.general.clearContents()
-                NSPasteboard.general.setString(value, forType: .string)
+                copiedAddressTitle = NSPasteboard.general.setString(value, forType: .string) ? title : nil
             } label: {
-                Image(systemName: "doc.on.doc")
+                Label(copiedAddressTitle == title ? "已复制" : "复制", systemImage: copiedAddressTitle == title ? "checkmark" : "doc.on.doc")
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.borderless)
             .foregroundStyle(HubTheme.accent)
-            .help("复制\(title)")
+            .help("复制后粘贴即可查看")
         }
     }
 }

@@ -17,7 +17,7 @@ let batchRunning = false;
 let batchStop = false;
 const keyFilters = new Map();
 const selectedKeys = new Set();
-const closedAccounts = new Set();
+const expandedAccounts = new Set();
 
 function notice(message, error = false) {
   $('#toast').textContent = message;
@@ -45,6 +45,10 @@ function header(title, subtitle, actions = '') {
   return `<header class="page-header"><div><h1>${e(title)}</h1><p>${e(subtitle)}</p></div><div class="actions">${actions}</div></header>`;
 }
 function modelTags(models) { return `<div class="model-catalog">${models.map((model) => `<span class="model-tag">${e(model)}</span>`).join('')}</div>`; }
+function balanceText(totals) {
+  if (!Array.isArray(totals) || !totals.length) return '暂无余额数据';
+  return totals.map(({ unit, value }) => `${unit ? `${unit} ` : ''}${value}`).join(' · ');
+}
 function find(ids) {
   const provider = state.providers.find((p) => p.id === ids.providerID);
   const account = provider?.accounts.find((a) => a.id === ids.accountID);
@@ -135,14 +139,20 @@ function render() {
 
 function communityDirectory() {
   const sites = state.communitySites || [];
-  return header('公益站目录', '软件预置并维护公益站目录，可直接创建中转站。')
+  const refreshLabel = state.communitySitesRefreshing ? '正在刷新…' : '刷新目录';
+  const refreshButton = button('refreshCommunitySites', refreshLabel, '', 'small quiet', state.communitySitesRefreshing);
+  const updatedAt = state.communitySitesUpdatedAt ? `最近更新：${date(state.communitySitesUpdatedAt)}` : '尚无在线目录缓存';
+  const catalogStatus = state.communitySitesStatus ? `<p class="helper">${e(state.communitySitesStatus)}</p>` : '';
+  return header('公益站目录', '目录会自动更新。站点地址已隐藏，点击复制后粘贴即可查看。', refreshButton)
+    + `<p class="helper catalog-status">${e(updatedAt)}</p>${catalogStatus}`
     + (sites.length ? `<div class="community-sites">${sites.map((site) => {
       const ids = `data-community-site="${e(site.id)}"`;
       let name = site.invitationURL;
       try { name = new URL(site.invitationURL).hostname.replace(/^www\./i, ''); } catch { /* The store validates directory URLs. */ }
+      name = site.name || name;
       return `<article class="community-site"><div class="community-site-heading"><span class="provider-initial">${e([...name][0] || '公')}</span><div><h2>${e(name)}</h2><p>公益站</p></div></div>
-        <div class="community-site-address"><span>邀请链接</span><code>${e(site.invitationURL)}</code><div class="actions">${button('openCommunityInvitation', '打开', ids, 'small quiet')}${button('copyCommunityInvitation', '复制', ids, 'small quiet')}</div></div>
-        <div class="community-site-address"><span>API 调用地址</span><code>${e(site.apiBaseURL)}</code><div class="actions">${button('copyCommunityAPI', '复制', ids, 'small quiet')}</div></div>
+        <div class="community-site-address"><span>邀请链接</span><code>地址已隐藏 · 复制后粘贴查看</code><div class="actions">${button('copyCommunityInvitation', '复制', ids, 'small quiet')}</div></div>
+        <div class="community-site-address"><span>API 调用地址</span><code>地址已隐藏 · 复制后粘贴查看</code><div class="actions">${button('copyCommunityAPI', '复制', ids, 'small quiet')}</div></div>
         <div class="community-site-footer">${button('createProviderFromCommunitySite', `${icon('plus')}创建中转站`, ids, 'primary')}</div></article>`;
     }).join('')}</div>`
       : `<section class="empty-state">${icon('globe')}<h2>当前没有可用公益站</h2><p>公益站目录由软件维护更新，请稍后再试。</p></section>`);
@@ -152,26 +162,40 @@ function dashboard() {
   const s = state.summary;
   const models = [...new Set(state.providers.flatMap((p) => p.accounts.flatMap((a) => a.syncedModels)))].sort();
   return header('工作台', '在一个地方管理中转站、账号与 API Key。',
-    button('batchCheckIn', '批量签到', '', '', !state.providers.some((p) => p.accounts.length) || busy())
+    button('communitySites', `${icon('globe')}公益站目录`)
+    + button('batchCheckIn', '批量签到', '', '', !state.providers.some((p) => p.accounts.length) || busy())
     + button('addProvider', `${icon('plus')}添加中转站`, '', 'primary', busy()))
-    + `<dl class="summary-strip">${[['中转站', s.providerCount], ['账号', s.accountCount], ['API Key', s.keyCount], ['已启用 Key', s.enabledKeyCount]]
-      .map(([label, count]) => `<div class="summary-item"><dt>${label}</dt><dd>${count ?? 0}</dd></div>`).join('')}</dl>`
-    + (state.providers.length ? `<div class="section-heading"><h2>我的中转站</h2><span class="muted helper">${state.providers.length} 个站点</span></div><div class="provider-list">${state.providers.map((p) => {
+    + `<dl class="summary-strip">${[['中转站', s.providerCount], ['账号', s.accountCount], ['API Key', s.keyCount], ['已启用 Key', s.enabledKeyCount], ['余额合计', balanceText(s.balanceTotals)]]
+      .map(([label, value]) => `<div class="summary-item${label === '余额合计' ? ' balance-metric' : ''}"><dt>${label}</dt><dd>${e(value ?? 0)}</dd></div>`).join('')}</dl>`
+    + (state.providers.length ? `<div class="section-heading"><h2>我的中转站</h2><span class="muted helper">${state.providers.length} 个站点</span></div><div class="provider-grid">${state.providers.map((p) => {
       const keyCount = p.accounts.reduce((sum, a) => sum + a.keys.length, 0);
-      return `<article class="provider-row"><div class="provider-row-title"><span class="provider-initial">${e([...p.name][0])}</span><div><h3>${e(p.name)}</h3><p>${e(p.baseURL)}</p></div></div><span class="provider-counts">${p.accounts.length} 个账号 · ${keyCount} 个 Key</span>${button('provider', `查看账号${icon('arrow')}`, attrs(p.id), 'quiet')}</article>`;
-    }).join('')}</div>` : `<section class="empty-state">${icon('key')}<h2>把账号和 Key 放在一起</h2><p>添加一个中转站，为它创建账号，再保存对应的 API Key。已有 macOS 资料，也可以通过加密备份迁入。</p><div class="actions">${button('addProvider', `${icon('plus')}添加第一个站点`, '', 'primary')}${button('restore', '从加密备份恢复')}</div><div class="onboard-steps"><span>${icon('globe')}添加站点</span><span>${icon('key')}整理密钥</span><span>${icon('check')}测试连接</span></div></section>`)
+      const providerBalances = s.providerBalanceTotals?.[p.id] || [];
+      return `<article class="provider-card"><div class="provider-card-heading"><span class="provider-initial">${e([...p.name][0])}</span><h3>${e(p.name)}</h3>${button('provider', `打开${icon('arrow')}`, attrs(p.id), 'small quiet')}</div>
+        <div class="provider-card-address"><span>API</span><code title="${e(p.baseURL)}">${e(p.baseURL)}</code>${button('copyAddress', '复制', attrs(p.id), 'small quiet')}</div>
+        <div class="provider-card-address"><span>官网</span><code title="${e(p.websiteURL || '未填写')}">${e(p.websiteURL || '未填写')}</code>${p.websiteURL ? button('copyWebsiteAddress', '复制', attrs(p.id), 'small quiet') : ''}</div>
+        <div class="provider-card-footer"><span>${p.accounts.length} 个账号 · ${keyCount} 个 Key</span><span title="${e(balanceText(providerBalances))}">余额 ${e(balanceText(providerBalances))}</span></div></article>`;
+    }).join('')}</div>` : `<section class="empty-state">${icon('key')}<h2>把账号和 Key 放在一起</h2><p>从工作台右上角添加中转站，为它创建账号，再保存对应的 API Key。已有 macOS 资料，也可以通过加密备份迁入。</p><div class="actions">${button('restore', '从加密备份恢复')}</div><div class="onboard-steps"><span>${icon('globe')}添加站点</span><span>${icon('key')}整理密钥</span><span>${icon('check')}测试连接</span></div></section>`)
     + (models.length ? `<div class="section-heading"><div><h2>全站模型目录</h2><p>来自站点同步；单个 Key 的模型权限请在账号详情查看。</p></div><span class="helper">${models.length} 个模型</span></div>${modelTags(models)}` : '');
 }
 
 function providerDetail() {
   const p = state.providers.find((v) => v.id === route);
   if (!p) { route = 'dashboard'; return dashboard(); }
-  return header(p.name, `${p.accounts.length} 个账号 · ${p.accounts.reduce((sum, a) => sum + a.keys.length, 0)} 个 API Key`,
+  const keys = p.accounts.flatMap((a) => a.keys);
+  const providerBalances = state.summary.providerBalanceTotals?.[p.id] || [];
+  return header(p.name, `${p.accounts.length} 个账号 · ${keys.length} 个 API Key`,
     button('editProvider', '编辑站点', attrs(p.id), '', busy()) + button('batchCheckIn', '批量签到', attrs(p.id), '', !p.accounts.length || busy())
     + button('addAccount', `${icon('plus')}添加账号`, attrs(p.id), 'primary', busy()))
-    + `<div class="provider-address"><span>API 地址</span><code>${e(p.baseURL)}</code>${button('copyAddress', icon('copy') + '复制', attrs(p.id), 'small quiet')}</div>`
+    + `<dl class="summary-strip provider-stats">
+      ${[['账号', p.accounts.length], ['API Key', keys.length], ['已启用 Key', keys.filter((key) => key.isEnabled).length], ['有余额账号', p.accounts.filter((account) => account.balance != null).length], ['余额合计', balanceText(providerBalances)]]
+        .map(([label, value]) => `<div class="summary-item${label === '余额合计' ? ' balance-metric' : ''}"><dt>${label}</dt><dd>${e(value)}</dd></div>`).join('')}
+    </dl>
+    <section class="provider-info"><h2>中转站地址</h2>
+      <div class="provider-address-row"><span>API 请求地址</span><code title="${e(p.baseURL)}">${e(p.baseURL)}</code>${button('copyAddress', `${icon('copy')}复制`, attrs(p.id), 'small quiet')}</div>
+      <div class="provider-address-row"><span>服务商官网</span><code title="${e(p.websiteURL || '未填写')}">${e(p.websiteURL || '未填写')}</code>${p.websiteURL ? button('copyWebsiteAddress', `${icon('copy')}复制`, attrs(p.id), 'small quiet') : ''}</div>
+    </section>`
     + (p.baseURL.startsWith('http:') || p.websiteURL?.startsWith('http:') ? '<p class="http-note">此站点使用 HTTP，登录资料或 API Key 会通过未加密连接发送。请确认这是可信网络。</p>' : '')
-    + (p.accounts.length ? p.accounts.map((a) => accountSection(p, a)).join('') : `<section class="empty-state">${icon('globe')}<h2>为这个站点添加账号</h2><p>账号的登录资料、API Key 和网页登录会话会独立保存。</p>${button('addAccount', `${icon('plus')}添加账号`, attrs(p.id), 'primary')}</section>`);
+    + (p.accounts.length ? `<div class="account-grid">${p.accounts.map((a) => accountSection(p, a)).join('')}</div>` : `<section class="empty-state">${icon('globe')}<h2>为这个站点添加账号</h2><p>账号的登录资料、API Key 和网页登录会话会独立保存。</p>${button('addAccount', `${icon('plus')}添加账号`, attrs(p.id), 'primary')}</section>`);
 }
 
 function accountSection(p, a) {
@@ -183,9 +207,11 @@ function accountSection(p, a) {
   const record = a.checkInRecord;
   const badgeClass = ['succeeded', 'alreadyCompleted'].includes(record?.status) ? 'success'
     : ['failed', 'needsLogin', 'needsGitHubCredentials'].includes(record?.status) ? 'error' : record ? 'warning' : '';
-  return `<details class="account" data-account-panel="${a.id}"${closedAccounts.has(a.id) ? '' : ' open'}><summary><div class="account-title"><h2>${e(a.name)}</h2><span>${a.keys.length} 个 Key</span></div><span class="badge ${running ? 'busy' : badgeClass}">${e(running || statusText[record?.status] || '尚未签到')}</span></summary><div class="account-body">
+  return `<details class="account" data-account-panel="${a.id}"${expandedAccounts.has(a.id) ? ' open' : ''}><summary><div class="account-title"><h2>${e(a.name)}</h2><span>${a.keys.length} 个 Key</span></div><span class="badge ${running ? 'busy' : badgeClass}">${e(running || statusText[record?.status] || '尚未签到')}</span></summary><div class="account-body">
     <div class="account-meta"><span>登录账号 <strong>${e(a.loginUsername || '未设置')}</strong></span><span>余额 <strong>${e(a.balance ?? '未同步')}${a.balanceUnit ? ` ${e(a.balanceUnit)}` : ''}</strong></span><span>站点模型 <strong>${a.syncedModels.length}</strong></span></div>
-    <div class="account-toolbar"><div class="actions">${button('openPortal', icon('globe') + '网页登录', ids, '', !!running)}${button('sync', icon('refresh') + '同步数据', ids, '', !!running)}${button('probeBalance', '探测余额', ids, '', !!running)}${button('checkIn', icon('check') + '签到', ids, '', !!running)}</div><div class="actions">${button('copyUsername', '复制账号', ids, 'small quiet', !a.loginUsername)}${button('copyPassword', '复制密码', ids, 'small quiet', !a.hasLoginPassword)}${button('editAccount', '账号设置', ids, 'small', busy())}</div></div>
+    <div class="account-toolbar"><div class="actions primary-account-actions">${button('openPortal', icon('globe') + '网页登录', ids, '', !!running)}${button('sync', icon('refresh') + '同步数据', ids, '', !!running)}${button('checkIn', icon('check') + '签到', ids, '', !!running)}</div>
+      <details class="account-actions-menu"><summary>更多操作</summary><div class="menu-actions">${button('probeBalance', '探测余额', ids, 'small', !!running)}${button('copyUsername', '复制账号', ids, 'small quiet', !a.loginUsername)}${button('copyPassword', '复制密码', ids, 'small quiet', !a.hasLoginPassword)}${button('editAccount', '账号设置', ids, 'small', busy())}</div></details>
+    </div>
     <div class="key-controls"><label class="search">${icon('search')}<input type="search" placeholder="按 Key 名称搜索" aria-label="${e(a.name)}的 Key 搜索" data-key-search="${a.id}" data-focus="search-${a.id}" value="${e(filter.search)}"></label><select aria-label="按 Key 状态筛选" data-key-filter="${a.id}" data-focus="filter-${a.id}"><option value="all"${filter.enabled === 'all' ? ' selected' : ''}>全部状态</option><option value="enabled"${filter.enabled === 'enabled' ? ' selected' : ''}>仅已启用</option><option value="disabled"${filter.enabled === 'disabled' ? ' selected' : ''}>仅已停用</option></select><div class="actions">${button('batchProbe', '测试选中 Key', ids, 'small', !a.keys.some((k) => selectedKeys.has(k.id)) || busy())}${button('addKey', icon('plus') + '添加 Key', ids, 'small primary', busy())}</div></div>
     ${keys.length ? `<div class="table-wrap"><table><thead><tr><th><input type="checkbox" aria-label="选择当前可见的全部 Key" data-select-all="${a.id}"${keys.every((k) => selectedKeys.has(k.id)) ? ' checked' : ''}></th><th>名称 / 密钥</th><th>状态</th><th>最近测试</th><th>操作</th></tr></thead><tbody>${keys.map((k) => keyRow(p, a, k)).join('')}</tbody></table></div>`
       : `<div class="inline-empty">${a.keys.length ? '没有匹配的 Key，请调整搜索或筛选。' : '还没有 API Key。可以手动添加，也可以登录官网后同步。'}</div>`}
@@ -225,12 +251,12 @@ function settings() {
       ? button('openWindowsRelease', `下载便携版 ${e(update.availableVersion)}`, '', 'primary')
       : button('checkForUpdates', update.phase === 'checking' ? '正在检查…' : '检查更新', '', '', ['checking', 'downloading', 'installing'].includes(update.phase));
   return header('数据与设置', '备份、迁移和本机运行设置。')
-    + `<section class="settings-section"><h2>软件更新</h2><p>当前版本 ${e(update.currentVersion || state.version || '0.1.4')} · ${updateStatus}</p>${updateActions}<p class="helper">应用会在启动时立即检查、每 12 小时复查，并在电脑唤醒后补查。发现新版后必须完成更新才能继续使用；便携版需替换整个应用文件夹。需要网络连接 GitHub。</p></section>`
+    + `<section class="settings-section"><h2>软件更新</h2><p>当前版本 ${e(update.currentVersion || state.version || '0.1.5')} · ${updateStatus}</p>${updateActions}<p class="helper">应用会在启动时立即检查、每 12 小时复查，并在电脑唤醒后补查。发现新版后必须完成更新才能继续使用；便携版需替换整个应用文件夹。需要网络连接 GitHub。</p></section>`
     + `<section class="settings-section"><h2>加密备份与恢复</h2><p>备份包含全部站点、账号、API Key 和登录凭据，使用独立密码加密。Windows 与 macOS 版本可以互相恢复加密备份。网页登录会话需要重新登录。</p><div class="actions">${button('backup', icon('shield') + '创建加密备份')}${button('restore', '恢复加密备份', '', '', busy())}</div></section>
     <section class="settings-section"><h2>导出资料</h2><p>导出全部信息为 JSON，包含登录密码、GitHub 密码、TOTP 密钥和 API Key 的明文值。用于迁移或自行处理，请将文件保存在可信位置。</p>${button('exportAll', '导出全部信息')}</section>
     <section class="settings-section"><h2>余额探测</h2><p>使用每个账号的独立网页登录会话，只读取账户余额，不同步或修改 API Key。定时任务会在应用运行且电脑唤醒时执行。</p><label class="check-label"><input type="checkbox" id="balanceProbeEnabled"${balanceProbe.isEnabled ? ' checked' : ''}><span>开启定时余额探测</span></label><label class="form-field probe-interval">探测周期<select id="balanceProbeInterval">${[6, 12, 24, 48, 72, 168].map((hours) => `<option value="${hours}"${balanceProbe.intervalHours === hours ? ' selected' : ''}>每 ${hours} 小时</option>`).join('')}</select></label><div class="actions">${button('saveBalanceProbeSettings', '保存探测设置', '', 'primary')}${button('probeAllBalances', '立即探测全部账号')}</div></section>
     <section class="settings-section"><h2>启动与自动签到</h2><p>开启账号的每日签到后，应用会在运行期间检查到期任务。电脑休眠或应用退出时暂停，重新启动或唤醒后补执行当天任务。</p><label class="check-label"><input type="checkbox" id="launchAtLogin"${state.launchAtLogin ? ' checked' : ''}${state.platform !== 'win32' ? ' disabled' : ''}><span>登录 Windows 时启动<span class="helper">便携版请将应用文件夹保存在固定位置。</span></span></label></section>
-    <section class="settings-section"><h2>本地数据</h2><p>Windows 使用当前用户的系统凭据保护机制加密本地资料。请使用加密备份在其他电脑或用户之间迁移。</p><code>${e(state.dataDirectory || '')}</code><p class="helper">API 账号聚合 ${e(state.version || '0.1.4')} · Windows 64 位</p></section>`;
+    <section class="settings-section"><h2>本地数据</h2><p>Windows 使用当前用户的系统凭据保护机制加密本地资料。请使用加密备份在其他电脑或用户之间迁移。</p><code>${e(state.dataDirectory || '')}</code><p class="helper">API 账号聚合 ${e(state.version || '0.1.5')} · Windows 64 位</p></section>`;
 }
 
 function updateBanner() {
@@ -346,9 +372,9 @@ async function performBatchCheckIn() {
 const handlers = {
   dashboard: () => { route = 'dashboard'; render(); }, settings: () => { route = 'settings'; render(); },
   communitySites: () => { route = 'communitySites'; render(); },
+  refreshCommunitySites: () => invoke('refreshCommunitySites'),
   provider: (ids) => { route = ids.providerID; $('#main').scrollTop = 0; render(); },
   addProvider: () => providerForm(), editProvider: (ids) => providerForm(ids),
-  openCommunityInvitation: (ids) => invoke('openCommunityInvitation', ids),
   copyCommunityInvitation: (ids) => invoke('copyCommunitySite', { ...ids, field: 'invitationURL' }),
   copyCommunityAPI: (ids) => invoke('copyCommunitySite', { ...ids, field: 'apiBaseURL' }),
   createProviderFromCommunitySite: async (ids) => {
@@ -368,7 +394,9 @@ const handlers = {
   }),
   checkForUpdates: () => invoke('checkForUpdates'), downloadUpdate: () => invoke('downloadUpdate'),
   installUpdate: () => invoke('installUpdate'), openWindowsRelease: () => invoke('openWindowsRelease'),
-  copyAddress: (ids) => invoke('copy', { ...ids, kind: 'apiAddress' }), copyUsername: (ids) => invoke('copy', { ...ids, kind: 'username' }),
+  copyAddress: (ids) => invoke('copy', { ...ids, kind: 'apiAddress' }),
+  copyWebsiteAddress: (ids) => invoke('copy', { ...ids, kind: 'websiteAddress' }),
+  copyUsername: (ids) => invoke('copy', { ...ids, kind: 'username' }),
   copyPassword: (ids) => invoke('copy', { ...ids, kind: 'password' }), copyKey: (ids) => invoke('copy', { ...ids, kind: 'key' }),
   toggleKey: (ids) => invoke('setKeyEnabled', { ...ids, isEnabled: !find(ids).key.isEnabled }),
   backup: () => backupForm(false), restore: () => backupForm(true), exportAll: () => invoke('exportJSON'), exportKey: (ids) => invoke('exportJSON', ids),
@@ -468,7 +496,7 @@ document.addEventListener('change', async (event) => {
 });
 document.addEventListener('toggle', (event) => {
   const id = event.target.dataset?.accountPanel;
-  if (id && event.target.isConnected) event.target.open ? closedAccounts.delete(id) : closedAccounts.add(id);
+  if (id && event.target.isConnected) event.target.open ? expandedAccounts.add(id) : expandedAccounts.delete(id);
 }, true);
 
 if (window.hub) {

@@ -4,7 +4,7 @@
 
 macOS 下载：[v1.1.6 应用包](https://github.com/99thsunset/api-account-hub/releases/download/v1.1.6/APIAccountHub-1.1.6-arm64.zip) · [版本说明](https://github.com/99thsunset/api-account-hub/releases/tag/v1.1.6)。需要 Apple Silicon Mac 与 macOS 14 或更新版本。
 
-Windows 10 / 11 64 位版本位于 [`windows/`](windows/README.md)，使用独立的 Electron 应用，支持多站点、多账号、多 Key、网页登录同步、签到和加密备份迁移。构建便携版使用 `cd windows && npm ci && npm run build:win`，产物为 `windows/dist/APIAccountHub-0.1.4-windows-x64.zip`；解压全部文件后运行 `APIAccountHub.exe`。两个平台可通过 `.iapibackup` 加密备份交换资料，网页登录会话需要重新登录。
+Windows 10 / 11 64 位版本位于 [`windows/`](windows/README.md)，使用独立的 Electron 应用，支持多站点、多账号、多 Key、网页登录同步、签到和加密备份迁移。构建便携版使用 `cd windows && npm ci && npm run build:win`，产物为 `windows/dist/APIAccountHub-0.1.5-windows-x64.zip`；解压全部文件后运行 `APIAccountHub.exe`。两个平台可通过 `.iapibackup` 加密备份交换资料，网页登录会话需要重新登录。
 
 Windows 下载：[安装包](https://github.com/99thsunset/api-account-hub/releases/download/windows-v0.1.4/APIAccountHub-0.1.4-windows-x64-setup.exe) · [便携 ZIP](https://github.com/99thsunset/api-account-hub/releases/download/windows-v0.1.4/APIAccountHub-0.1.4-windows-x64.zip) · [版本说明](https://github.com/99thsunset/api-account-hub/releases/tag/windows-v0.1.4)。从 v0.1.2 开始，启动时立即检查更新；发现较新版本后会锁定应用，直到安装版完成安装或便携版替换整个文件夹。首次检查遇到 GitHub 网络故障时仍可使用并重试。v0.1.1 及更早版本尚无强制门禁，首次升级仍需通过旧版更新提示安装 v0.1.2。Windows 使用独立版本标签，macOS 在线更新继续使用带签名 appcast 的 macOS Release。
 
@@ -22,7 +22,7 @@ swift run APIAccountHub
 sh scripts/build-app.sh
 ```
 
-应用包会生成在 `build/API账号聚合.app`。默认版本为 1.1.6（构建号 9），发布构建可设置 `APP_VERSION` 和 `APP_BUILD`；本地可通过 `MACOS_SDK_PATH` 指定 SDK。
+应用包会生成在 `build/API账号聚合.app`。默认版本为 1.1.7（构建号 10），发布构建可设置 `APP_VERSION` 和 `APP_BUILD`；需要指定本机 SDK 时可设置 `MACOS_SDK_PATH`。
 
 ## 在线更新与发布
 
@@ -34,6 +34,12 @@ v1.1.3 发布时标记为 Sparkle 关键更新，不提供“跳过此版本”�
 
 公开源码和发布仓库位于 https://github.com/99thsunset/api-account-hub。推送符合 `vMAJOR.MINOR.PATCH` 格式的标签会触发 `.github/workflows/release.yml`，构建 arm64 应用、生成签名 appcast，并上传压缩包与发行说明。版本号来自标签，构建号来自 GitHub Actions 运行序号。
 
+## 维护公益站目录
+
+编辑仓库根目录的 [`community-sites.json`](community-sites.json)，在 GitHub 网页上点“编辑”并提交到 `main` 即可维护目录。每项包含稳定的 `id`、显示名称 `name`、邀请地址 `invitationURL` 和 API 地址 `apiBaseURL`；新增项复制一个对象并换成唯一 UUID，删除项则移除对应对象。保留 `version: 1`，地址必须是 HTTP 或 HTTPS。应用启动时会拉取目录，“公益站目录”页面也可手动刷新；校验通过的目录会缓存到本机，网络异常时依次使用缓存和内置目录。
+
+目录文件提交到 `main` 不会触发应用发版；只有推送符合版本格式的发布标签才会构建新版本。目录中的链接对所有能访问公开仓库的人可见，应用界面隐藏链接只是避免直接展示，不提供访问控制。创建中转站后，链接会成为该站点资料的一部分。
+
 后续发布使用 `git tag v1.2.0` 和 `git push origin v1.2.0`。仓库的 Actions Secret `SPARKLE_EDDSA_PRIVATE_KEY` 在初始化发布仓库时设置一次。不要用 `git push --tags` 推送本机其他未发布标签。
 
 Sparkle 私钥保存在该仓库的 Actions Secret `SPARKLE_EDDSA_PRIVATE_KEY` 中，公钥位于 `scripts/sparkle-public-key.txt`。私钥仅通过标准输入传给 Sparkle 签名工具，不进入仓库、日志或发布包。不要轮换或删除该密钥，否则现有安装无法验证后续更新。
@@ -42,17 +48,15 @@ Sparkle 私钥保存在该仓库的 Actions Secret `SPARKLE_EDDSA_PRIVATE_KEY` �
 
 ## 功能
 
-- 可在“设置 → 余额探测”统一开启或关闭定时余额探测，默认每 24 小时一次，可选 6、12、24、48、72 或 168 小时。探测复用各账号独立的官网登录会话，只更新余额；失败后每小时重试。应用退出或 Mac 休眠时暂停，重新启动或唤醒后补查。探测周期和账号结果包含在加密备份及全部信息 JSON 中。
-- 定时余额探测只调用同源只读余额接口，不同步 API Key 或模型目录；每个账号会显示最近探测时间与失败原因。
-
 - 默认打开工作台看板，汇总中转站、账号、API Key 与已启用密钥数量，并可直接进入站点详情。
-- 提供软件预置维护的公益站目录（星驰 API、AgentRouter、APIfuli、OpenMinds）；用户可打开或复制邀请入口和 API 地址，并一键创建中转站。普通用户不能添加、编辑或删除目录项；目录随软件版本更新，并包含在备份和全部信息 JSON 导出中。
+- 提供在线公益站目录（星驰 API、AgentRouter、APIfuli、OpenMinds），支持刷新、复制邀请入口或 API 地址，以及一键创建中转站。目录从公开 JSON 更新并在本机缓存，日常增删改目录无需应用发版；地址在目录界面隐藏，复制后粘贴查看。
 - 添加、编辑和删除多个中转站，每个中转站维护一个官网地址和一个 API 请求地址。
 - 在每个中转站下创建多个账号，维护账号名称、登录账号和登录密码。
 - 每个账号可复制登录账号和登录密码。选择账号打开官网后，登录页面会尝试自动填入已保存的凭据；也可手动重新填入，不会自动提交表单。
 - 每个账号可在独立的应用内浏览器会话登录服务商官网，账号之间的 Cookie 与站点存储相互隔离。
 - 为每个账号添加多个具名 API Key，支持编辑、启用、停用、复制和删除。
 - 账号列表以紧凑卡片呈现，可展开查看登录资料、API Key、余额和模型目录，并可直接网页登录或添加 Key。
+- 可在“设置 → 余额探测”统一开启或关闭定时余额探测，默认每 24 小时一次，可选 6、12、24、48、72 或 168 小时。探测复用各账号独立的官网登录会话，只更新余额；失败后每小时重试。应用退出或 Mac 休眠时暂停，重新启动或唤醒后补查。探测周期和账号结果包含在加密备份及全部信息 JSON 中。
 - 每个账号可立即签到或开启每日自动签到，支持自动选择、网页点击和后台接口三种方式，卡片与详情中显示签到结果。已知接口适配 New API、星驰 API、Sub2API Pro、APIfuli 和 OpenMinds。AgentRouter 可按账号启用自动 GitHub 重新登录，先退出 AgentRouter，再通过站点登录页进入 GitHub OAuth；可选保存 GitHub TOTP Base32 密钥以自动填写 Google Authenticator 验证码。遇到额外验证或授权确认时会暂停并提示手动完成。每日自动签到默认关闭，开启后默认每天 09:00 按系统时区执行，时间可修改。
 - 签到状态会区分站点未开放、接口未识别、登录失效、需要人工验证和结果待确认。网页登录同步后会显示检测到的 New API / One API 或 Sub2API 接口特征，以及成功读取的 Key、余额和站点模型能力；特征识别不代表所有平台部署均使用相同接口。
 - 工作台和站点账号区提供“批量签到”，可勾选跨站点或当前站点的账号，按顺序执行、查看逐项结果并中途停止。已完成今日签到的账号会自动跳过。
@@ -64,6 +68,7 @@ Sparkle 私钥保存在该仓库的 Actions Secret `SPARKLE_EDDSA_PRIVATE_KEY` �
 - 官网同步按 API Key、余额和模型目录分别报告结果。未出现在最近一次成功密钥列表中的已同步 Key 会被标记，不会自动删除。
 - 同步按同一账号下的 Key 实际值更新原记录及官网名称，保留本地启用状态和测试记录；已有的相同 Key 会合并。New API / AgentRouter 的 `/api/token/` 返回值会按站点规则补齐 `sk-` 前缀，其他 Key 接口保持原格式。同名但实际值不同的 Key 分别保存。
 - 余额同步会重新请求已识别的余额接口。New API / AgentRouter 开启金额显示时，按同源 `/api/status` 返回的 `quota_per_unit` 将原始额度换算为 USD；缺少有效换算配置时保留原始额度和单位。
+- 定时余额探测只调用同源只读余额接口，不同步 API Key 或模型目录；每个账号会显示最近探测时间与失败原因。
 - 工作台的“全站模型目录”只统计站点目录接口返回的模型；每个 API Key 的 `/models` 权限结果单独显示在账号详情中。
 - 自动将旧版中转站资料迁入该站点的“默认账号”。登录密码和 API Key 需要在本地凭据库中重新保存。
 - 密钥列表保持掩码，复制和导出操作会按选择的范围读取凭据。
@@ -74,7 +79,7 @@ Sparkle 私钥保存在该仓库的 Actions Secret `SPARKLE_EDDSA_PRIVATE_KEY` �
 
 ## 本地数据与密钥
 
-中转站名称、官网地址、API 请求地址、可选同步接口设置、账号名称、登录账号和 Key 标签保存在 `~/Library/Application Support/APIAccountHub/providers.json`。公益站目录由软件内置维护，不作为本机可编辑资料保存；历史版本创建的 `community-sites.json` 会保留，但不再读取。登录密码、GitHub 密码、TOTP 密钥和 API Key 实际值保存在 `~/Library/Application Support/APIAccountHub/Credentials/credentials.json`，该目录权限为 `700`，文件权限为 `600`。这些凭据未加密，同一 macOS 用户运行的其他程序仍可能读取，建议开启 FileVault。加密备份使用独立密码保护，不会改变日常凭据文件的存储格式。AgentRouter 登录模块只会在精确的 `https://github.com` 页面填入为该账号保存的 GitHub 凭据；普通服务商网页登录仍只填入登记官网同源的可见输入框，不会自动提交。
+中转站名称、官网地址、API 请求地址、可选同步接口设置、账号名称、登录账号和 Key 标签保存在 `~/Library/Application Support/APIAccountHub/providers.json`。公益站目录从公开仓库的 `community-sites.json` 读取，最近一次有效结果缓存在 macOS 用户默认设置中；旧版本创建的 `community-sites.json` 文件会保留但不再读取。登录密码、GitHub 密码、TOTP 密钥和 API Key 实际值保存在 `~/Library/Application Support/APIAccountHub/Credentials/credentials.json`，该目录权限为 `700`，文件权限为 `600`。这些凭据未加密，同一 macOS 用户运行的其他程序仍可能读取，建议开启 FileVault。加密备份使用独立密码保护，不会改变日常凭据文件的存储格式。AgentRouter 登录模块只会在精确的 `https://github.com` 页面填入为该账号保存的 GitHub 凭据；普通服务商网页登录仍只填入登记官网同源的可见输入框，不会自动提交。
 
 应用不会读取或修改 macOS 钥匙串。升级前保存在钥匙串中的登录密码和 API Key 不会自动载入，请在账号资料和 API Key 编辑界面重新保存。原钥匙串条目会保留。
 

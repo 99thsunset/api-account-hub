@@ -10,6 +10,7 @@ const { Store } = require('../lib/store.cjs');
 const backup = require('../lib/backup.cjs');
 const { code } = require('../lib/totp.cjs');
 const parser = require('../lib/portal-parser.cjs');
+const { CATALOG_URL, CommunityCatalogLoader, parseSites } = require('../lib/community-catalog.cjs');
 
 function fixture() {
   const providerID = d.uuid();
@@ -44,6 +45,39 @@ test('URL 校验保留路径前缀，并拒绝凭据、查询参数和非 HTTP �
   for (const value of ['//evil.test/api', '/\\evil.test', 'https://evil.test', '/api#test', ' /api']) assert.throws(() => d.endpoint(value));
 });
 
+test('余额汇总按币种分组并精确累加', () => {
+  const accounts = [
+    { balance: '0.1', balanceUnit: 'usd' },
+    { balance: '0.2', balanceUnit: 'USD' },
+    { balance: '1.25', balanceUnit: '积分' },
+    { balance: '0.05' },
+    { balance: 'not a number', balanceUnit: 'USD' }
+  ];
+
+  assert.deepEqual(d.balanceTotals(accounts), [
+    { unit: null, value: '0.05' },
+    { unit: 'USD', value: '0.3' },
+    { unit: '积分', value: '1.25' }
+  ]);
+});
+
+test('汇总包含工作台和各中转站的余额合计', () => {
+  const providers = [
+    { id: 'provider-a', accounts: [{ balance: '10', balanceUnit: 'USD', keys: [] }, { balance: '20', balanceUnit: 'USD', keys: [] }] },
+    { id: 'provider-b', accounts: [{ balance: '3', balanceUnit: 'CNY', keys: [] }] }
+  ];
+
+  const summary = d.summary(providers);
+  assert.deepEqual(summary.balanceTotals, [
+    { unit: 'CNY', value: '3' },
+    { unit: 'USD', value: '30' }
+  ]);
+  assert.deepEqual(summary.providerBalanceTotals, {
+    'provider-a': [{ unit: 'USD', value: '30' }],
+    'provider-b': [{ unit: 'CNY', value: '3' }]
+  });
+});
+
 test('公益站目录由软件预置，用户不能添加或删除且仍可快速创建中转站', (t) => {
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'iapi-community-site-test-'));
   t.after(() => fs.rmSync(directory, { recursive: true, force: true }));
@@ -58,7 +92,7 @@ test('公益站目录由软件预置，用户不能添加或删除且仍可快�
   assert.throws(() => store.mutate('deleteCommunitySite', { communitySiteID: site.id }), /不支持/);
 
   const created = store.mutate('createProviderFromCommunitySite', { communitySiteID: site.id });
-  assert.equal(created.providers[0].name, 'xingchiapi.com');
+  assert.equal(created.providers[0].name, '星驰 API');
   assert.equal(created.providers[0].websiteURL, 'https://xingchiapi.com');
   assert.equal(created.providers[0].baseURL, site.apiBaseURL);
   assert.deepEqual(created.providers[0].accounts, []);
@@ -74,6 +108,34 @@ test('公益站邀请链接接受查询参数但限定 HTTP 与 HTTPS', () => {
   for (const value of ['ftp://community.example/join', 'https://user:pass@community.example/join']) {
     assert.throws(() => d.invitationURL(value));
   }
+});
+
+test('在线公益站目录校验、缓存有效版本并在下载失败时保留缓存', async (t) => {
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'iapi-community-catalog-test-'));
+  t.after(() => fs.rmSync(directory, { recursive: true, force: true }));
+  const cachePath = path.join(directory, 'community-sites-cache.json');
+  const document = { version: 1, sites: [{ id: d.uuid(), name: '示例公益站', invitationURL: 'https://community.example/invite',
+    apiBaseURL: 'https://api.community.example/v1' }] };
+  const loader = new CommunityCatalogLoader({ cachePath, fetcher: async (url, options) => {
+    assert.equal(url, CATALOG_URL);
+    assert.equal(options.cache, 'no-store');
+    return { ok: true, arrayBuffer: async () => Buffer.from(JSON.stringify(document)) };
+  } });
+  assert.equal(loader.loadCached(), null);
+
+  const refreshed = await loader.refresh();
+  assert.equal(refreshed.sites[0].name, '示例公益站');
+  assert.equal(refreshed.sites[0].apiBaseURL, 'https://api.community.example/v1');
+  assert.equal(fs.statSync(cachePath).mode & 0o777, 0o600);
+  assert.deepEqual(loader.loadCached().sites, refreshed.sites);
+
+  const failed = new CommunityCatalogLoader({ cachePath, fetcher: async () => { throw new Error('network unavailable'); } });
+  await assert.rejects(failed.refresh(), /network unavailable/);
+  assert.deepEqual(failed.loadCached().sites, refreshed.sites);
+
+  assert.throws(() => parseSites({ version: 2, sites: document.sites }));
+  assert.throws(() => parseSites({ version: 1, sites: [{ ...document.sites[0], apiBaseURL: 'file:///tmp' }] }));
+  assert.throws(() => parseSites({ version: 1, sites: [document.sites[0], document.sites[0]] }), /重复标识/);
 });
 
 test('备份规范化兼容 Swift 日期与缺省字段，拒绝重复标识和游离凭据', () => {

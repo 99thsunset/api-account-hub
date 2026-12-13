@@ -3,6 +3,14 @@ import XCTest
 @testable import APIAccountHub
 
 final class AccountStoreTests: XCTestCase {
+    @MainActor
+    private func makeCommunitySiteCatalogService() -> CommunitySiteCatalogService {
+        let suiteName = "APIAccountHubTests-\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suiteName)!
+        defaults.removePersistentDomain(forName: suiteName)
+        return CommunitySiteCatalogService(defaults: defaults)
+    }
+
     func testNewProviderRequiresOfficialWebsite() async throws {
         try await MainActor.run {
             let store = AccountStore(metadataStore: MemoryMetadataStore(), secretVault: MemorySecretVault())
@@ -21,7 +29,11 @@ final class AccountStoreTests: XCTestCase {
     @MainActor
     func testBuiltInCommunitySiteCatalogCreatesProviderWithoutChangingCatalog() throws {
         let metadata = MemoryMetadataStore()
-        let store = AccountStore(metadataStore: metadata, secretVault: MemorySecretVault())
+        let store = AccountStore(
+            metadataStore: metadata,
+            secretVault: MemorySecretVault(),
+            communitySiteCatalogService: makeCommunitySiteCatalogService()
+        )
 
         XCTAssertEqual(store.communitySites, CommunitySiteCatalog.sites)
         XCTAssertEqual(store.communitySites.map(\.invitationURL), [
@@ -34,7 +46,7 @@ final class AccountStoreTests: XCTestCase {
 
         let providerID = try store.createProvider(fromCommunitySiteID: site.id)
         let provider = try XCTUnwrap(store.providers.first(where: { $0.id == providerID }))
-        XCTAssertEqual(provider.name, "xingchiapi.com")
+        XCTAssertEqual(provider.name, "星驰 API")
         XCTAssertEqual(provider.websiteURL, "https://xingchiapi.com")
         XCTAssertEqual(provider.baseURL, "https://api.xingchiapi.com")
         XCTAssertTrue(provider.accounts.isEmpty)
@@ -56,13 +68,22 @@ final class AccountStoreTests: XCTestCase {
         )
         try repository.saveCommunitySites([legacySite])
 
-        let store = AccountStore(metadataStore: repository, secretVault: MemorySecretVault())
+        let catalogService = makeCommunitySiteCatalogService()
+        let store = AccountStore(
+            metadataStore: repository,
+            secretVault: MemorySecretVault(),
+            communitySiteCatalogService: catalogService
+        )
         let fileURL = directoryURL.appendingPathComponent("community-sites.json")
         XCTAssertTrue(FileManager.default.fileExists(atPath: fileURL.path))
         XCTAssertEqual(try repository.loadCommunitySites(), [legacySite])
         XCTAssertEqual(store.communitySites, CommunitySiteCatalog.sites)
 
-        let reloaded = AccountStore(metadataStore: repository, secretVault: MemorySecretVault())
+        let reloaded = AccountStore(
+            metadataStore: repository,
+            secretVault: MemorySecretVault(),
+            communitySiteCatalogService: catalogService
+        )
         XCTAssertEqual(reloaded.communitySites, CommunitySiteCatalog.sites)
     }
 
@@ -530,7 +551,12 @@ final class AccountStoreTests: XCTestCase {
         let metadata = MemoryMetadataStore()
         let vault = MemorySecretVault()
         let sessionRemover = TestPortalSessionRemover()
-        let store = AccountStore(metadataStore: metadata, secretVault: vault, portalSessionRemover: sessionRemover)
+        let store = AccountStore(
+            metadataStore: metadata,
+            secretVault: vault,
+            portalSessionRemover: sessionRemover,
+            communitySiteCatalogService: makeCommunitySiteCatalogService()
+        )
         let password = "backup password 123"
         let providerID = try store.addProvider(
             name: "备份站点",

@@ -18,10 +18,12 @@ module.exports = async function desktopSmoke({ mainWindow, browsers, store, acti
   };
   const capture = async (name) => { await settle(); fs.writeFileSync(path.join(directory, name), (await mainWindow.webContents.capturePage()).toPNG()); };
   for (let i = 0; i < 50; i++) {
-    if (await evaluate("document.body.innerText.includes('添加第一个站点')")) break;
+    if (await evaluate("document.querySelector('#main [data-action=addProvider]')")) break;
     await delay(50);
   }
-  assert.equal(await evaluate("document.body.innerText.includes('添加第一个站点')"), true);
+  assert.equal(await evaluate("document.querySelectorAll('#main [data-action=addProvider]').length === 1"), true);
+  assert.equal(await evaluate("!document.querySelector('.sidebar [data-action=addProvider]')"), true);
+  assert.equal(await evaluate("!!document.querySelector('#main [data-action=communitySites]')"), true);
   assert.equal(await evaluate("typeof require === 'undefined'"), true);
   const updateState = await bridge('checkForUpdates');
   assert.equal(updateState.phase, 'current');
@@ -97,6 +99,7 @@ module.exports = async function desktopSmoke({ mainWindow, browsers, store, acti
     await first.window.webContents.session.cookies.set({ url: origin, name: 'synthetic-cookie', value: 'first-account-only' });
     await bridge('saveAccount', { providerID: p.id, name: '备用测试账号', loginUsername: 'synthetic-secondary' });
     const secondAccount = store.data.providers[0].accounts[1];
+    await bridge('saveAccount', { providerID: p.id, name: '第三个布局测试账号' });
     const second = await browsers.open(p.id, secondAccount.id, false);
     assert.equal((await second.window.webContents.session.cookies.get({ url: origin, name: 'synthetic-cookie' })).length, 0);
     const forbiddenIPC = await first.window.webContents.executeJavaScript("typeof window.hub === 'undefined'");
@@ -116,12 +119,29 @@ module.exports = async function desktopSmoke({ mainWindow, browsers, store, acti
     const repeated = await action('checkIn', ids);
     assert.equal(repeated.status, 'alreadyCompleted');
     assert.equal(submissions, 1);
+
+    for (let index = 1; index <= 3; index++) {
+      await bridge('saveProvider', {
+        name: `布局测试站点 ${index}`,
+        websiteURL: `https://portal-${index}.example.test`,
+        baseURL: `https://api-${index}.example.test/v1`
+      });
+    }
+    await evaluate("document.querySelector('[data-action=dashboard]').click()");
+    await settle();
+    assert.equal(await evaluate("document.querySelectorAll('.provider-card').length === 4"), true);
+    assert.equal(await evaluate("getComputedStyle(document.querySelector('.provider-grid')).gridTemplateColumns.split(' ').length === 4"), true);
+    assert.equal(await evaluate("document.querySelector('.provider-card').innerText.includes('API') && document.querySelector('.provider-card').innerText.includes('官网')"), true);
+    await capture('workbench.png');
     await evaluate(`document.querySelector('[data-action="provider"][data-provider="${p.id}"]').click()`);
     await capture('desktop.png');
     mainWindow.setContentSize(860, 740);
     await capture('compact.png');
     const noOuterOverflow = await evaluate('document.documentElement.scrollWidth <= window.innerWidth');
     assert.equal(noOuterOverflow, true);
+    await evaluate(`document.querySelector('[data-account-panel="${a.id}"] > summary').click()`);
+    await settle();
+    assert.equal(await evaluate("getComputedStyle(document.querySelector('.account-grid')).gridTemplateColumns.split(' ').length === 3"), true);
     await evaluate(`document.querySelector('[data-action="addKey"][data-account="${a.id}"]').click()`);
     assert.equal(await evaluate('document.querySelector("#editor").open'), true);
     await evaluate(`document.querySelector('[name="name"]').value='表单测试 Key';document.querySelector('[name="secret"]').value='synthetic-form-key';document.querySelector('#editorForm').requestSubmit()`);
@@ -136,20 +156,28 @@ module.exports = async function desktopSmoke({ mainWindow, browsers, store, acti
     assert.equal(await evaluate("document.querySelector('#dialogError').innerText.includes('至少选择') && !document.querySelector('#dialogSubmit').disabled"), true);
     await evaluate("document.querySelector('#editor').close()");
     const communitySite = store.state().communitySites[0];
-    await evaluate("document.querySelector('#communitySitesNav').click()");
+    await evaluate("document.querySelector('[data-action=dashboard]').click()");
+    await settle();
+    assert.equal(await evaluate("document.querySelector('.summary-item.balance-metric dd').innerText.includes('USD 12.5')"), true);
+    assert.equal(await evaluate("getComputedStyle(document.querySelector('.summary-item.balance-metric')).display === 'flex'"), true);
+    await capture('workbench-compact.png');
+    await evaluate("document.querySelector('[data-action=communitySites]').click()");
     await settle();
     assert.equal(await evaluate("document.querySelector('main h1').innerText === '公益站目录'"), true);
     assert.equal(await evaluate("document.querySelectorAll('.community-site').length === 4"), true);
     assert.equal(await evaluate("!document.querySelector('[data-action=addCommunitySite]') && !document.querySelector('[data-action=editCommunitySite]') && !document.querySelector('[data-action=deleteCommunitySite]')"), true);
-    assert.equal(await evaluate("document.querySelector('.community-site').innerText.includes('https://xingchiapi.com')"), true);
+    assert.equal(await evaluate("!document.querySelector('main').innerText.includes('https://xingchiapi.com/') && !document.querySelector('main').innerText.includes('https://api.xingchiapi.com')"), true);
+    assert.equal(await evaluate("!document.querySelector('[data-action=openCommunityInvitation]')"), true);
     await capture('community-directory.png');
     await evaluate(`document.querySelector('[data-action="createProviderFromCommunitySite"][data-community-site="${communitySite.id}"]').click()`);
     await settle();
     const communityProvider = store.data.providers.at(-1);
-    assert.equal(communityProvider.name, 'xingchiapi.com');
+    assert.equal(communityProvider.name, '星驰 API');
     assert.equal(communityProvider.websiteURL, 'https://xingchiapi.com');
     assert.equal(communityProvider.baseURL, 'https://api.xingchiapi.com');
-    assert.equal(await evaluate("document.querySelector('main h1').innerText === 'xingchiapi.com'"), true);
+    assert.equal(await evaluate("document.querySelector('main h1').innerText === '星驰 API'"), true);
+    assert.equal(await evaluate("document.querySelector('.provider-info').innerText.includes('API 请求地址') && document.querySelector('.provider-info').innerText.includes('服务商官网')"), true);
+    assert.equal(await evaluate("!!document.querySelector('.provider-stats .summary-item.balance-metric')"), true);
     await bridge('updateBalanceProbeSettings', { isEnabled: false, intervalHours: 48 });
     await evaluate("document.querySelector('#settingsNav').click()");
     await settle();

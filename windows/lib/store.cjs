@@ -23,6 +23,10 @@ class Store {
     this.vault = vault;
     this.generation = 0;
     this.data = d.normalizeSnapshot({ version: 1, createdAt: d.now(), providers: [], communitySites: [], credentials: [] });
+    this.communitySites = structuredClone(this.data.communitySites);
+    this.communitySitesUpdatedAt = null;
+    this.communitySitesRefreshing = false;
+    this.communitySitesStatus = null;
     if (fs.existsSync(this.file)) {
       if (fs.statSync(this.file).size > 48000000) throw new Error('本地资料超过允许大小。');
       try {
@@ -55,9 +59,17 @@ class Store {
       a.hasGitHubTOTP = !!this.secret(`provider.${a.id}.agentrouter.github-totp`);
       for (const k of a.keys) k.hasSecret = !!this.secret(k.id);
     }
-    return { providers, communitySites: structuredClone(this.data.communitySites),
+    return { providers, communitySites: structuredClone(this.communitySites),
+      communitySitesUpdatedAt: this.communitySitesUpdatedAt,
+      communitySitesRefreshing: this.communitySitesRefreshing,
+      communitySitesStatus: this.communitySitesStatus,
       balanceProbeSettings: structuredClone(this.data.balanceProbeSettings),
-      summary: d.summary(providers, this.data.communitySites) };
+      summary: d.summary(providers, this.communitySites) };
+  }
+
+  setCommunitySites(sites, updatedAt = null) {
+    this.communitySites = d.communitySiteEntries(sites);
+    this.communitySitesUpdatedAt = updatedAt;
   }
 
   updateBalanceProbeSettings(value) {
@@ -140,10 +152,10 @@ class Store {
         }
       };
       if (action === 'createProviderFromCommunitySite') {
-        const site = next.communitySites.find((entry) => entry.id === String(input.communitySiteID || '').toUpperCase());
+        const site = this.communitySites.find((entry) => entry.id === String(input.communitySiteID || '').toUpperCase());
         if (!site) throw new Error('公益站目录项不存在，请刷新后重试。');
         const invitation = new URL(site.invitationURL);
-        const name = invitation.hostname.replace(/^www\./i, '') || invitation.hostname;
+        const name = site.name || invitation.hostname.replace(/^www\./i, '') || invitation.hostname;
         const provider = { id: d.uuid(), name, baseURL: site.apiBaseURL, websiteURL: invitation.origin,
           syncSettings: d.syncSettings(), createdAt: d.now(), accounts: [] };
         next.providers.push(provider);

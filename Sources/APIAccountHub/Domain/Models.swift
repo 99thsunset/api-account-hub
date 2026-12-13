@@ -5,17 +5,20 @@ struct CommunitySite: Identifiable, Codable, Equatable, Sendable {
     var invitationURL: String
     var apiBaseURL: String
     var createdAt: Date
+    var name: String?
 
     init(
         id: UUID = UUID(),
         invitationURL: String,
         apiBaseURL: String,
-        createdAt: Date = .now
+        createdAt: Date = .now,
+        name: String? = nil
     ) {
         self.id = id
         self.invitationURL = invitationURL
         self.apiBaseURL = apiBaseURL
         self.createdAt = createdAt
+        self.name = name
     }
 
     var host: String {
@@ -23,6 +26,9 @@ struct CommunitySite: Identifiable, Codable, Equatable, Sendable {
     }
 
     var suggestedProviderName: String {
+        if let name = name?.trimmingCharacters(in: .whitespacesAndNewlines), !name.isEmpty {
+            return name
+        }
         let value = host
         return value.hasPrefix("www.") ? String(value.dropFirst(4)) : value
     }

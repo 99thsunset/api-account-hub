@@ -5,7 +5,7 @@ const allowed = new Set(['getState', 'saveProvider', 'deleteProvider',
   'deleteKey', 'setKeyEnabled', 'openPortal', 'copy', 'probe', 'probeBalance', 'probeAllBalances',
   'updateBalanceProbeSettings', 'sync', 'checkIn', 'backup', 'restore', 'exportJSON',
   'launchAtLogin', 'checkForUpdates', 'downloadUpdate', 'installUpdate', 'openWindowsRelease', 'copyCommunitySite',
-  'openCommunityInvitation']);
+  'refreshCommunitySites']);
 contextBridge.exposeInMainWorld('hub', {
   invoke: async (name, input = {}) => {
     if (!allowed.has(name)) throw new Error('不支持的操作。');

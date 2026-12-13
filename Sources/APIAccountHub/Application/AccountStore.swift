@@ -6,6 +6,9 @@ import WebKit
 final class AccountStore: ObservableObject {
     @Published private(set) var providers: [RelayProvider] = []
     @Published private(set) var communitySites = CommunitySiteCatalog.sites
+    @Published private(set) var communitySitesUpdatedAt: Date?
+    @Published private(set) var isRefreshingCommunitySites = false
+    @Published private(set) var communitySiteCatalogStatus: String?
     @Published private(set) var balanceProbeSettings = BalanceProbeSettings()
     @Published private(set) var probingBalanceAccountIDs: Set<UUID> = []
     @Published private(set) var connectionStates: [UUID: ConnectionState] = [:]
@@ -25,6 +28,7 @@ final class AccountStore: ObservableObject {
     private let checkInService: any PortalCheckInPerforming
     private let balanceProbeService: any PortalBalanceProbing
     private let portalSessionRemover: any PortalSessionRemoving
+    private let communitySiteCatalogService: CommunitySiteCatalogService
     private var checkInTasks: [UUID: Task<AccountCheckInResult, Error>] = [:]
     private var automaticCheckInTask: Task<Void, Never>?
     private var automaticBalanceProbeTask: Task<Void, Never>?
@@ -52,17 +56,20 @@ final class AccountStore: ObservableObject {
         secretVault: any SecretVault = LocalSecretVault(),
         checkInService: (any PortalCheckInPerforming)? = nil,
         balanceProbeService: (any PortalBalanceProbing)? = nil,
-        portalSessionRemover: (any PortalSessionRemoving)? = nil
+        portalSessionRemover: (any PortalSessionRemoving)? = nil,
+        communitySiteCatalogService: CommunitySiteCatalogService? = nil
     ) {
         self.metadataStore = metadataStore
         self.secretVault = secretVault
         self.checkInService = checkInService ?? PortalCheckInService()
         self.balanceProbeService = balanceProbeService ?? PortalBalanceProbeService()
         self.portalSessionRemover = portalSessionRemover ?? WebKitPortalSessionRemover()
+        self.communitySiteCatalogService = communitySiteCatalogService ?? CommunitySiteCatalogService()
         reload()
     }
 
     func reload() {
+        loadCachedCommunitySites()
         dataGeneration = UUID()
         batchCheckInTask?.cancel()
         batchCheckInTask = nil
@@ -88,19 +95,44 @@ final class AccountStore: ObservableObject {
         do {
             try recoverPendingRestore()
             providers = try metadataStore.load()
-            communitySites = CommunitySiteCatalog.sites
             balanceProbeSettings = try metadataStore.loadBalanceProbeSettings()
             refreshLoginPasswordAvailability()
             startupError = nil
         } catch {
             providers = []
-            communitySites = CommunitySiteCatalog.sites
             balanceProbeSettings = BalanceProbeSettings()
             loginPasswordAvailability = [:]
             githubPasswordAvailability = [:]
             githubTOTPAvailability = [:]
             startupError = "无法读取本地账号数据。\(error.localizedDescription)"
         }
+    }
+
+    func refreshCommunitySites() async {
+        guard !isRefreshingCommunitySites else { return }
+        isRefreshingCommunitySites = true
+        communitySiteCatalogStatus = nil
+        defer { isRefreshingCommunitySites = false }
+
+        do {
+            let snapshot = try await communitySiteCatalogService.refresh()
+            communitySites = snapshot.sites
+            communitySitesUpdatedAt = snapshot.updatedAt
+            communitySiteCatalogStatus = "目录已更新。"
+        } catch {
+            loadCachedCommunitySites()
+            communitySiteCatalogStatus = "目录更新失败，继续使用可用的本地目录。\(error.localizedDescription)"
+        }
+    }
+
+    private func loadCachedCommunitySites() {
+        guard let snapshot = communitySiteCatalogService.cachedSnapshot() else {
+            communitySites = CommunitySiteCatalog.sites
+            communitySitesUpdatedAt = nil
+            return
+        }
+        communitySites = snapshot.sites
+        communitySitesUpdatedAt = snapshot.updatedAt
     }
 
     @discardableResult
@@ -298,7 +330,7 @@ final class AccountStore: ObservableObject {
         let snapshot = try await Task.detached(priority: .userInitiated) {
             try BackupArchive.decrypt(data, password: password)
         }.value
-        return BackupSummary(providers: snapshot.providers, communitySites: CommunitySiteCatalog.sites)
+        return BackupSummary(providers: snapshot.providers, communitySites: communitySites)
     }
 
     func restoreEncryptedBackup(_ data: Data, password: String) async throws -> BackupSummary {
@@ -387,7 +419,6 @@ final class AccountStore: ObservableObject {
         checkInErrorDates = [:]
         pendingAgentRouterOAuthAccountIDs = []
         providers = snapshot.providers
-        communitySites = CommunitySiteCatalog.sites
         balanceProbeSettings = snapshot.balanceProbeSettings
         refreshLoginPasswordAvailability()
         for accountID in previousAccountIDs.union(restoredAccountIDs) {
@@ -396,7 +427,7 @@ final class AccountStore: ObservableObject {
         checkInErrors = [:]
         checkInErrorDates = [:]
 
-        return BackupSummary(providers: snapshot.providers, communitySites: CommunitySiteCatalog.sites)
+        return BackupSummary(providers: snapshot.providers, communitySites: communitySites)
     }
 
     private func recoverPendingRestore() throws {

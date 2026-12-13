@@ -6,6 +6,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { pathToFileURL } = require('node:url');
 const { Store, atomicWrite } = require('./lib/store.cjs');
+const { CommunityCatalogLoader } = require('./lib/community-catalog.cjs');
 const d = require('./lib/domain.cjs');
 const backup = require('./lib/backup.cjs');
 const { probe } = require('./lib/probe.cjs');
@@ -19,6 +20,7 @@ const rendererFile = path.join(__dirname, 'renderer', 'index.html');
 const rendererURL = pathToFileURL(rendererFile).href;
 let mainWindow;
 let store;
+let communityCatalog;
 let browsers;
 let scheduler;
 let balanceProbeScheduler;
@@ -41,6 +43,29 @@ function notify(message, error = false) {
   if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('hub:notice', { message, error });
 }
 function ensureIdle() { if (operations.size || maintenance || scheduling) throw new Error('有同步、测试或签到任务正在执行，请等待完成后再修改资料。'); }
+
+async function refreshCommunitySites(silent = false) {
+  if (store.communitySitesRefreshing) return { ...state(), message: silent ? undefined : '公益站目录正在刷新。' };
+  store.communitySitesRefreshing = true;
+  store.communitySitesStatus = null;
+  let failure;
+  changed();
+  try {
+    const snapshot = await communityCatalog.refresh();
+    store.setCommunitySites(snapshot.sites, snapshot.updatedAt);
+    store.communitySitesStatus = '目录已更新。';
+  } catch (error) {
+    const cached = communityCatalog.loadCached();
+    if (cached) store.setCommunitySites(cached.sites, cached.updatedAt);
+    store.communitySitesStatus = `在线目录更新失败，继续使用${cached ? '本地缓存' : '内置目录'}。${error.message || '请检查网络后重试。'}`;
+    failure = new Error(store.communitySitesStatus);
+  } finally {
+    store.communitySitesRefreshing = false;
+    changed();
+  }
+  if (failure && !silent) throw failure;
+  return { ...state(), message: !silent && !failure ? '公益站目录已更新。' : undefined };
+}
 
 async function operation(id, label, perform) {
   if (operations.has(id)) throw new Error('此账号或 Key 已有任务正在执行。');
@@ -202,7 +227,7 @@ async function exportJSON(input) {
     }
     contents = { version: 1, exportedAt: new Date().toISOString(), providers,
       balanceProbeSettings: structuredClone(store.data.balanceProbeSettings),
-      communitySites: structuredClone(store.data.communitySites) };
+      communitySites: structuredClone(store.communitySites) };
   }
   const selected = await dialog.showSaveDialog(mainWindow, { title: '导出 JSON（包含所选范围的明文凭据）',
     defaultPath: name, filters: [{ name: 'JSON 文件', extensions: ['json'] }] });
@@ -218,6 +243,7 @@ async function action(name, input = {}) {
     throw new Error('此 Windows 版本必须先完成软件更新，才能继续使用。');
   }
   if (maintenance) throw new Error('正在恢复资料，请稍后重试。');
+  if (name === 'refreshCommunitySites') return refreshCommunitySites();
   if (name === 'checkForUpdates') {
     const update = await windowsUpdater.check({ manual: true });
     const messages = {
@@ -270,29 +296,25 @@ async function action(name, input = {}) {
   if (name === 'copy') {
     const { provider, account, key } = store.find(input.providerID, input.accountID, input.keyID);
     if (input.kind === 'apiAddress') { clipboard.writeText(provider.baseURL); return { message: '已复制 API 地址。' }; }
+    if (input.kind === 'websiteAddress' && provider.websiteURL) { clipboard.writeText(provider.websiteURL); return { message: '已复制服务商官网地址。' }; }
     if (input.kind === 'username' && account) { clipboard.writeText(account.loginUsername || ''); return { message: '已复制登录账号。' }; }
     if (input.kind === 'password' && account) return copySecret(store.secret(`provider.${account.id}.login-password`));
     if (input.kind === 'key' && key) return copySecret(store.secret(key.id));
     throw new Error('不支持的复制操作。');
   }
   if (name === 'copyCommunitySite') {
-    const site = store.data.communitySites.find((entry) => entry.id === String(input.communitySiteID || '').toUpperCase());
+    const site = store.communitySites.find((entry) => entry.id === String(input.communitySiteID || '').toUpperCase());
     if (!site) throw new Error('公益站目录项不存在，请刷新后重试。');
     const value = input.field === 'invitationURL' ? site.invitationURL
       : input.field === 'apiBaseURL' ? site.apiBaseURL : null;
     if (!value) throw new Error('不支持的公益站地址。');
     clipboard.writeText(value);
-    return { message: input.field === 'invitationURL' ? '已复制邀请链接。' : '已复制 API 调用地址。' };
-  }
-  if (name === 'openCommunityInvitation') {
-    const site = store.data.communitySites.find((entry) => entry.id === String(input.communitySiteID || '').toUpperCase());
-    if (!site) throw new Error('公益站目录项不存在，请刷新后重试。');
-    await shell.openExternal(site.invitationURL);
-    return { message: '已打开公益站邀请链接。' };
+    return { message: input.field === 'invitationURL' ? '已复制邀请链接，粘贴后即可查看。' : '已复制 API 调用地址，粘贴后即可查看。' };
   }
   if (name === 'exportJSON') return exportJSON(input);
   if (name === 'backup') {
     const snapshot = structuredClone(store.data);
+    snapshot.communitySites = structuredClone(store.communitySites);
     snapshot.createdAt = d.now();
     const archive = await backup.encrypt(snapshot, input.password);
     const selected = await dialog.showSaveDialog(mainWindow, { title: '保存加密备份', defaultPath: `APIAccountHub-${new Date().toISOString().slice(0, 10)}.iapibackup`,
@@ -390,6 +412,12 @@ else {
         onChange: () => changed()
       });
       store = new Store(app.getPath('userData'), vault);
+      communityCatalog = new CommunityCatalogLoader({
+        cachePath: path.join(app.getPath('userData'), 'community-sites-cache.json'),
+        fetcher: (url, options) => net.fetch(url, options)
+      });
+      const cachedCatalog = communityCatalog.loadCached();
+      if (cachedCatalog) store.setCommunitySites(cachedCatalog.sites, cachedCatalog.updatedAt);
       browsers = new PortalBrowsers(store, { busy: (id) => operations.has(id), notify,
         trace: testMode ? (message) => console.log('SMOKE_BROWSER', message) : undefined,
         action: (name, input) => action(name, input).then((result) => { if (result.message) notify(result.message); }).catch((e) => notify(e.message, true)) });
@@ -402,6 +430,7 @@ else {
           } catch (error) { console.error('SMOKE_FAILED', error.stack); browsers.closeAll(); app.exit(1); }
         });
       } else {
+        setTimeout(() => refreshCommunitySites(true), 0).unref();
         scheduler = setInterval(() => automaticCheckIns().catch(() => notify('自动签到检查失败，请重启应用后重试。', true)), 60000);
         scheduler.unref();
         powerMonitor.on('resume', () => automaticCheckIns().catch(() => notify('唤醒后签到检查失败，请手动重试。', true)));

@@ -50,7 +50,7 @@ struct ContentView: View {
                 }
             }
         }
-        .frame(minWidth: 620, minHeight: 420)
+        .frame(minWidth: 800, minHeight: 420)
         .sheet(item: $providerEditor) { route in
             ProviderEditorSheet(existingProvider: route.provider) {
                 name, baseURL, websiteURL in
@@ -134,28 +134,12 @@ struct ContentView: View {
             .padding(.top, 24)
             .padding(.bottom, 24)
 
-            HStack(alignment: .center) {
-                Text("导航")
-                    .modifier(HubTheme.scaledFont(size: 12, weight: .semibold))
-                    .foregroundStyle(.secondary)
-                    .textCase(.uppercase)
-
-                Spacer()
-
-                Button(action: beginAddingProvider) {
-                    Image(systemName: "plus")
-                        .modifier(HubTheme.scaledFont(size: 12, weight: .bold))
-                        .foregroundStyle(HubTheme.accent)
-                        .frame(width: 28, height: 28)
-                        .background(HubTheme.accent.opacity(0.10), in: Circle())
-                }
-                .buttonStyle(.plain)
-                .disabled(store.startupError != nil)
-                .help("添加中转站")
-                .accessibilityLabel("添加中转站")
-            }
-            .padding(.horizontal, 15)
-            .padding(.bottom, 8)
+            Text("导航")
+                .modifier(HubTheme.scaledFont(size: 12, weight: .semibold))
+                .foregroundStyle(.secondary)
+                .textCase(.uppercase)
+                .padding(.horizontal, 15)
+                .padding(.bottom, 8)
 
             List(selection: $selectedDestination) {
                 Section {
@@ -180,7 +164,6 @@ struct ContentView: View {
             .scrollContentBackground(.hidden)
             .background(HubTheme.sidebar)
 
-            sidebarSummary
         }
         .background(HubTheme.sidebar)
         .navigationSplitViewColumnWidth(min: 170, ideal: 215, max: 275)
@@ -204,57 +187,8 @@ struct ContentView: View {
                 }
                 .disabled(store.startupError != nil || (store.providers.isEmpty && store.communitySites.isEmpty))
                 .help("导出全部信息（JSON）")
-
-                Button(action: beginAddingProvider) {
-                    Label("添加中转站", systemImage: "plus")
-                }
-                .disabled(store.startupError != nil)
-                .keyboardShortcut("n", modifiers: .command)
             }
         }
-    }
-
-    private var sidebarSummary: some View {
-        HStack(spacing: 0) {
-            summaryMetric(value: store.providers.count, title: "中转站")
-
-            Rectangle()
-                .fill(HubTheme.separator.opacity(0.65))
-                .frame(width: 1, height: 30)
-
-            summaryMetric(value: store.providers.reduce(0) { $0 + $1.accounts.count }, title: "账号")
-
-            Rectangle()
-                .fill(HubTheme.separator.opacity(0.65))
-                .frame(width: 1, height: 30)
-
-            summaryMetric(
-                value: store.providers.reduce(0) { total, provider in
-                    total + provider.accounts.reduce(0) { $0 + $1.keys.count }
-                },
-                title: "API Key"
-            )
-        }
-        .padding(.vertical, 15)
-        .background(.ultraThinMaterial)
-        .overlay(alignment: .top) {
-            Rectangle()
-                .fill(HubTheme.separator.opacity(0.55))
-                .frame(height: 1)
-        }
-    }
-
-    private func summaryMetric(value: Int, title: String) -> some View {
-        VStack(spacing: 3) {
-            Text(value.formatted())
-                .modifier(HubTheme.scaledFont(size: 15, weight: .semibold, design: .rounded))
-                .monospacedDigit()
-                .foregroundStyle(.primary)
-            Text(title)
-                .modifier(HubTheme.scaledFont(size: 10, weight: .medium))
-                .foregroundStyle(.secondary)
-        }
-        .frame(maxWidth: .infinity)
     }
 
     @ViewBuilder
@@ -272,6 +206,12 @@ struct ContentView: View {
         } else if selectedDestination == .communitySites {
             CommunitySiteDirectoryView(
                 sites: store.communitySites,
+                updatedAt: store.communitySitesUpdatedAt,
+                isRefreshing: store.isRefreshingCommunitySites,
+                statusMessage: store.communitySiteCatalogStatus,
+                onRefresh: {
+                    Task { await store.refreshCommunitySites() }
+                },
                 onCreateProvider: { site in
                     perform {
                         let providerID = try store.createProvider(fromCommunitySiteID: site.id)
@@ -283,6 +223,7 @@ struct ContentView: View {
             WorkbenchDashboardView(
                 providers: store.providers,
                 onSelectProvider: { selectedDestination = .provider($0) },
+                onOpenCommunitySites: { selectedDestination = .communitySites },
                 onAddProvider: beginAddingProvider,
                 onBatchCheckIn: { showsBatchCheckIn = true },
                 batchCheckInProgress: store.batchCheckInProgress
@@ -298,6 +239,7 @@ struct ContentView: View {
             WorkbenchDashboardView(
                 providers: store.providers,
                 onSelectProvider: { selectedDestination = .provider($0) },
+                onOpenCommunitySites: { selectedDestination = .communitySites },
                 onAddProvider: beginAddingProvider,
                 onBatchCheckIn: { showsBatchCheckIn = true },
                 batchCheckInProgress: store.batchCheckInProgress

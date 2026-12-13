@@ -18,7 +18,8 @@ struct ProviderDetailView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 24) {
                 providerBanner
-                providerLinks
+                providerSummary
+                providerInfoCard
                 accountsSection
             }
             .padding(.horizontal, 22)
@@ -215,124 +216,177 @@ struct ProviderDetailView: View {
     }
 
     private var providerBanner: some View {
-        HStack(spacing: 14) {
-            VStack(alignment: .leading, spacing: 7) {
+        HStack(spacing: 16) {
+            VStack(alignment: .leading, spacing: 8) {
                 Text(provider.name)
-                    .modifier(HubTheme.scaledFont(size: 24, weight: .semibold))
-                    .foregroundStyle(.primary)
+                    .modifier(HubTheme.scaledFont(size: 27, weight: .semibold, design: .rounded))
+                    .foregroundStyle(.white)
                     .lineLimit(2)
                     .minimumScaleFactor(0.82)
 
-                Text("\(provider.accounts.count) 个账号  ·  \(enabledKeyCount) 个可用密钥")
-                    .modifier(HubTheme.scaledFont(size: 12, weight: .medium))
-                    .foregroundStyle(.secondary)
             }
 
-            Spacer(minLength: 8)
+            Spacer(minLength: 4)
 
-            Image(systemName: "server.rack")
-                .modifier(HubTheme.scaledFont(size: 19, weight: .medium))
-                .foregroundStyle(HubTheme.accent)
-                .frame(width: 42, height: 42)
-                .background(HubTheme.canvas, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+            ZStack {
+                RoundedRectangle(cornerRadius: 24, style: .continuous)
+                    .fill(.white.opacity(0.11))
+                    .frame(width: 76, height: 76)
+
+                Image(systemName: "server.rack")
+                    .modifier(HubTheme.scaledFont(size: 30, weight: .light))
+                    .foregroundStyle(.white)
+            }
+            .overlay {
+                RoundedRectangle(cornerRadius: 24, style: .continuous)
+                    .strokeBorder(.white.opacity(0.38), lineWidth: 1)
+            }
             .accessibilityHidden(true)
         }
-        .padding(.horizontal, 18)
-        .padding(.vertical, 16)
+        .padding(.horizontal, 22)
+        .padding(.vertical, 20)
         .background {
-            RoundedRectangle(cornerRadius: 15, style: .continuous)
-                .fill(HubTheme.surface)
+            RoundedRectangle(cornerRadius: 23, style: .continuous)
+                .fill(HubTheme.accent)
+                .overlay(alignment: .topTrailing) {
+                    Circle()
+                        .fill(.white.opacity(0.11))
+                        .frame(width: 220, height: 220)
+                        .blur(radius: 26)
+                        .offset(x: 90, y: -130)
+                        .clipShape(RoundedRectangle(cornerRadius: 23, style: .continuous))
+                }
                 .overlay {
-                    RoundedRectangle(cornerRadius: 15, style: .continuous)
-                        .strokeBorder(HubTheme.separator, lineWidth: 1)
+                    RoundedRectangle(cornerRadius: 23, style: .continuous)
+                        .strokeBorder(.white.opacity(0.22), lineWidth: 1)
                 }
         }
+        .shadow(color: HubTheme.accent.opacity(0.14), radius: 18, y: 8)
     }
 
-    private var providerLinks: some View {
+    private var providerSummary: some View {
         LazyVGrid(
-            columns: [GridItem(.adaptive(minimum: 250, maximum: 460), spacing: 14, alignment: .top)],
-            spacing: 14
+            columns: [GridItem(.adaptive(minimum: 118, maximum: 220), spacing: 12)],
+            alignment: .leading,
+            spacing: 12
         ) {
-            infoCard(
-                title: "API 请求地址",
-                symbol: "point.3.connected.trianglepath.dotted",
-                value: provider.baseURL,
-                actionTitle: "复制 API 地址",
-                actionIdentifier: "base-url"
-            ) {
-                copy(provider.baseURL, identifier: "base-url")
-            }
-
-            websiteCard
+            ProviderMetricView(title: "账号", value: provider.accounts.count.formatted())
+            ProviderMetricView(title: "API Key", value: allKeys.count.formatted())
+            ProviderMetricView(title: "已启用 Key", value: enabledKeyCount.formatted())
+            ProviderMetricView(title: "有余额账号", value: accountsWithBalance.formatted())
+            ProviderMetricView(title: "余额合计", value: BalanceSummary.text(for: provider.accounts))
         }
-    }
-
-    private var websiteCard: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            HStack(spacing: 9) {
-                cardIcon("globe")
-                Text("服务商官网")
-                    .modifier(HubTheme.scaledFont(size: 13, weight: .semibold))
-                Spacer()
-            }
-
-            if let websiteURL = provider.websiteURL {
-                Text(websiteURL)
-                    .modifier(HubTheme.scaledFont(size: 12, weight: .medium, design: .monospaced))
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
-                    .truncationMode(.middle)
-                    .textSelection(.enabled)
-
-                HStack(spacing: 14) {
-                    if provider.accounts.isEmpty {
-                        Button {
-                            editorRoute = .account(nil)
-                        } label: {
-                            Label("先添加登录账号", systemImage: "person.badge.plus")
-                                .modifier(HubTheme.scaledFont(size: 11, weight: .semibold))
-                        }
-                    } else if provider.accounts.count == 1, let account = provider.accounts.first {
-                        Button {
-                            editorRoute = .login(account)
-                        } label: {
-                            Label("网页登录", systemImage: "globe")
-                                .modifier(HubTheme.scaledFont(size: 11, weight: .semibold))
-                        }
-                    } else {
-                        Menu {
-                            ForEach(provider.accounts) { account in
-                                Button {
-                                    editorRoute = .login(account)
-                                } label: {
-                                    Label(account.name, systemImage: "person.crop.circle")
-                                }
-                            }
-                        } label: {
-                            Label("选择账号登录", systemImage: "globe")
-                                .modifier(HubTheme.scaledFont(size: 11, weight: .semibold))
-                        }
-                    }
-
-                    copyButton(identifier: "website-url", title: "复制官网地址") {
-                        copy(websiteURL, identifier: "website-url")
-                    }
-                }
-            } else {
-                Text("这条旧记录还没有官网地址")
-                    .modifier(HubTheme.scaledFont(size: 12))
-                    .foregroundStyle(.secondary)
-                Button("补充官网地址", action: onEdit)
-                    .modifier(HubTheme.scaledFont(size: 11, weight: .semibold))
-            }
-        }
-        .frame(maxWidth: .infinity, minHeight: 116, alignment: .topLeading)
         .padding(16)
         .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
         .overlay {
             RoundedRectangle(cornerRadius: 18, style: .continuous)
                 .strokeBorder(HubTheme.separator.opacity(0.45), lineWidth: 1)
+        }
+    }
+
+    private var providerInfoCard: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(spacing: 9) {
+                cardIcon("server.rack")
+                Text("中转站地址")
+                    .modifier(HubTheme.scaledFont(size: 13, weight: .semibold))
+                Spacer()
+            }
+
+            addressRow(title: "API 请求地址", value: provider.baseURL) {
+                copyButton(identifier: "base-url", title: "复制 API 地址") {
+                    copy(provider.baseURL, identifier: "base-url")
+                }
+            }
+
+            Divider()
+
+            HStack(alignment: .top, spacing: 12) {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("服务商官网")
+                        .modifier(HubTheme.scaledFont(size: 10, weight: .medium))
+                        .foregroundStyle(.secondary)
+                    Text(provider.websiteURL ?? "这条旧记录还没有官网地址")
+                        .modifier(HubTheme.scaledFont(size: 11, weight: .medium, design: .monospaced))
+                        .foregroundStyle(provider.websiteURL == nil ? Color.secondary : Color.primary)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                        .textSelection(.enabled)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+
+                VStack(alignment: .trailing, spacing: 8) {
+                    if let websiteURL = provider.websiteURL {
+                        websiteLoginAction
+                        copyButton(identifier: "website-url", title: "复制官网地址") {
+                            copy(websiteURL, identifier: "website-url")
+                        }
+                    } else {
+                        Button("补充官网地址", action: onEdit)
+                            .modifier(HubTheme.scaledFont(size: 10, weight: .semibold))
+                    }
+                }
+            }
+        }
+        .padding(16)
+        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+        .overlay {
+            RoundedRectangle(cornerRadius: 18, style: .continuous)
+                .strokeBorder(HubTheme.separator.opacity(0.45), lineWidth: 1)
+        }
+    }
+
+    @ViewBuilder
+    private var websiteLoginAction: some View {
+        if provider.accounts.isEmpty {
+            Button {
+                editorRoute = .account(nil)
+            } label: {
+                Label("添加登录账号", systemImage: "person.badge.plus")
+                    .modifier(HubTheme.scaledFont(size: 10, weight: .semibold))
+            }
+        } else if provider.accounts.count == 1, let account = provider.accounts.first {
+            Button {
+                editorRoute = .login(account)
+            } label: {
+                Label("网页登录", systemImage: "globe")
+                    .modifier(HubTheme.scaledFont(size: 10, weight: .semibold))
+            }
+        } else {
+            Menu {
+                ForEach(provider.accounts) { account in
+                    Button {
+                        editorRoute = .login(account)
+                    } label: {
+                        Label(account.name, systemImage: "person.crop.circle")
+                    }
+                }
+            } label: {
+                Label("选择账号登录", systemImage: "globe")
+                    .modifier(HubTheme.scaledFont(size: 10, weight: .semibold))
+            }
+        }
+    }
+
+    private func addressRow(
+        title: String,
+        value: String,
+        @ViewBuilder action: () -> some View
+    ) -> some View {
+        HStack(alignment: .center, spacing: 12) {
+            VStack(alignment: .leading, spacing: 6) {
+                Text(title)
+                    .modifier(HubTheme.scaledFont(size: 10, weight: .medium))
+                    .foregroundStyle(.secondary)
+                Text(value)
+                    .modifier(HubTheme.scaledFont(size: 11, weight: .medium, design: .monospaced))
+                    .foregroundStyle(.primary)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                    .textSelection(.enabled)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            action()
         }
     }
 
@@ -360,7 +414,7 @@ struct ProviderDetailView: View {
                 emptyAccountState
             } else {
                 LazyVGrid(
-                    columns: [GridItem(.adaptive(minimum: 280, maximum: 520), spacing: 14, alignment: .top)],
+                    columns: [GridItem(.adaptive(minimum: 180, maximum: 340), spacing: 12, alignment: .top)],
                     alignment: .leading,
                     spacing: 12
                 ) {
@@ -472,40 +526,6 @@ struct ProviderDetailView: View {
         }
     }
 
-    private func infoCard(
-        title: String,
-        symbol: String,
-        value: String,
-        actionTitle: String,
-        actionIdentifier: String,
-        action: @escaping () -> Void
-    ) -> some View {
-        VStack(alignment: .leading, spacing: 14) {
-            HStack(spacing: 9) {
-                cardIcon(symbol)
-                Text(title)
-                    .modifier(HubTheme.scaledFont(size: 13, weight: .semibold))
-                Spacer()
-            }
-
-            Text(value)
-                .modifier(HubTheme.scaledFont(size: 12, weight: .medium, design: .monospaced))
-                .foregroundStyle(.primary)
-                .lineLimit(1)
-                .truncationMode(.middle)
-                .textSelection(.enabled)
-
-            copyButton(identifier: actionIdentifier, title: actionTitle, action: action)
-        }
-        .frame(maxWidth: .infinity, minHeight: 116, alignment: .topLeading)
-        .padding(16)
-        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-        .overlay {
-            RoundedRectangle(cornerRadius: 18, style: .continuous)
-                .strokeBorder(HubTheme.separator.opacity(0.45), lineWidth: 1)
-        }
-    }
-
     private func cardIcon(_ symbol: String) -> some View {
         Image(systemName: symbol)
             .modifier(HubTheme.scaledFont(size: 12, weight: .semibold))
@@ -534,6 +554,14 @@ struct ProviderDetailView: View {
 
     private var enabledKeyCount: Int {
         provider.accounts.flatMap(\.keys).filter(\.isEnabled).count
+    }
+
+    private var allKeys: [APIKeyEntry] {
+        provider.accounts.flatMap(\.keys)
+    }
+
+    private var accountsWithBalance: Int {
+        provider.accounts.filter { $0.balance != nil }.count
     }
 
     private var deletionTitle: String {
@@ -597,6 +625,33 @@ struct ProviderDetailView: View {
     private func report(_ error: Error) {
         errorMessage = error.localizedDescription
         showsError = true
+    }
+}
+
+private struct ProviderMetricView: View {
+    let title: String
+    let value: String
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(value)
+                .modifier(HubTheme.scaledFont(
+                    size: title == "余额合计" ? 13 : 21,
+                    weight: .semibold,
+                    design: .rounded
+                ))
+                .monospacedDigit()
+                .foregroundStyle(HubTheme.accent)
+                .lineLimit(title == "余额合计" ? 2 : 1)
+                .minimumScaleFactor(0.72)
+                .help(value)
+
+            Text(title)
+                .modifier(HubTheme.scaledFont(size: 10, weight: .medium))
+                .foregroundStyle(.secondary)
+        }
+        .frame(maxWidth: .infinity, minHeight: 48, alignment: .leading)
+        .accessibilityElement(children: .combine)
     }
 }
 
@@ -677,8 +732,6 @@ private struct ProviderAccountCard: View {
 
             ViewThatFits(in: .horizontal) {
                 HStack(spacing: 8) {
-                    keyCountSummary
-                    Spacer(minLength: 4)
                     loginButton
                     addKeyButton
                     detailsButton
@@ -686,54 +739,42 @@ private struct ProviderAccountCard: View {
                 .fixedSize(horizontal: true, vertical: false)
 
                 VStack(alignment: .leading, spacing: 7) {
-                    keyCountSummary
                     HStack(spacing: 7) {
-                        Spacer(minLength: 0)
                         loginButton
                         addKeyButton
-                        detailsButton
                     }
+                    detailsButton
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
 
+            Label(checkInSummary, systemImage: "calendar.badge.checkmark")
+                .modifier(HubTheme.scaledFont(size: 10, weight: .medium))
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+                .help(checkInGuidance)
+
             HStack(spacing: 8) {
-                Label(checkInSummary, systemImage: "calendar.badge.checkmark")
-                    .modifier(HubTheme.scaledFont(size: 10, weight: .medium))
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
-                    .help(checkInGuidance)
+                keyCountSummary
                 Spacer(minLength: 0)
-                Button(action: probeBalance) {
-                    if isProbingBalance {
-                        ProgressView().controlSize(.mini)
-                    } else {
-                        Text("探测余额")
-                    }
-                }
-                .buttonStyle(.bordered)
-                .tint(HubTheme.accent)
-                .controlSize(.small)
-                .disabled(isProbingBalance || isCheckingIn || provider.websiteURL == nil)
-                Button(action: checkIn) {
-                    if isCheckingIn {
-                        ProgressView().controlSize(.mini)
-                    } else {
-                        Text("签到")
-                    }
-                }
-                .buttonStyle(.bordered)
-                .tint(HubTheme.accent)
-                .controlSize(.small)
-                .disabled(isCheckingIn || isProbingBalance || provider.websiteURL == nil || account.checkInRecord?.completedToday() == true)
-                Button(action: onCheckInSettings) {
-                    Image(systemName: "gearshape")
-                }
-                .buttonStyle(.borderless)
-                .help("签到设置")
-                .accessibilityLabel("签到设置")
+                checkInButton
             }
         }
+    }
+
+    private var checkInButton: some View {
+        Button(action: checkIn) {
+            if isCheckingIn {
+                ProgressView().controlSize(.mini)
+            } else {
+                Label("签到", systemImage: "calendar.badge.checkmark")
+                    .modifier(HubTheme.scaledFont(size: 10, weight: .semibold))
+            }
+        }
+        .buttonStyle(.bordered)
+        .tint(HubTheme.accent)
+        .controlSize(.small)
+        .disabled(isCheckingIn || isProbingBalance || provider.websiteURL == nil || account.checkInRecord?.completedToday() == true)
     }
 
     private var accountDetails: some View {
@@ -756,15 +797,9 @@ private struct ProviderAccountCard: View {
                         .foregroundStyle(.secondary)
                 }
                 if let record = account.balanceProbeRecord {
-                    if record.status == .failed {
-                        Text("余额探测：\(balanceProbeStatus(record.status)) · \(record.attemptedAt.formatted(date: .abbreviated, time: .shortened))")
-                            .modifier(HubTheme.scaledFont(size: 10))
-                            .foregroundStyle(.orange)
-                    } else {
-                        Text("余额探测：\(balanceProbeStatus(record.status)) · \(record.attemptedAt.formatted(date: .abbreviated, time: .shortened))")
-                            .modifier(HubTheme.scaledFont(size: 10))
-                            .foregroundStyle(.secondary)
-                    }
+                    Text("余额探测：\(balanceProbeStatus(record.status)) · \(record.attemptedAt.formatted(date: .abbreviated, time: .shortened))")
+                        .modifier(HubTheme.scaledFont(size: 10))
+                        .foregroundStyle(record.status == .failed ? Color.orange : Color.secondary)
                     if let message = record.message {
                         Text(message)
                             .modifier(HubTheme.scaledFont(size: 10))
@@ -796,12 +831,6 @@ private struct ProviderAccountCard: View {
                         .monospacedDigit()
                         .foregroundStyle(.secondary)
                     Spacer(minLength: 4)
-                    Button(action: onAddKey) {
-                        Label("添加 Key", systemImage: "plus")
-                            .modifier(HubTheme.scaledFont(size: 10, weight: .semibold))
-                    }
-                    .buttonStyle(.borderless)
-                    .tint(HubTheme.accent)
                 }
 
                 if !account.keys.isEmpty {
@@ -970,10 +999,8 @@ private struct ProviderAccountCard: View {
 
     private var accountMenu: some View {
         Menu {
-            Button("立即签到", systemImage: "calendar.badge.checkmark", action: checkIn)
-                .disabled(isCheckingIn || provider.websiteURL == nil || account.checkInRecord?.completedToday() == true)
             Button("探测余额", systemImage: "arrow.clockwise", action: probeBalance)
-                .disabled(isProbingBalance || provider.websiteURL == nil)
+                .disabled(isProbingBalance || isCheckingIn || provider.websiteURL == nil)
             Button("签到设置", systemImage: "gearshape", action: onCheckInSettings)
             Divider()
             Button("编辑账号", systemImage: "pencil", action: onEditAccount)

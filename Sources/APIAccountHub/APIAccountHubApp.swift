@@ -9,12 +9,14 @@ struct APIAccountHubApp: App {
     var body: some Scene {
         WindowGroup {
             ContentView(store: accountStore, updater: updater)
-                .frame(minWidth: 620, minHeight: 420)
+                .frame(minWidth: 800, minHeight: 420)
                 .task {
                     accountStore.startAutomaticCheckIns()
                     accountStore.startAutomaticBalanceProbes()
+                    await accountStore.refreshCommunitySites()
                 }
         }
+        .defaultSize(width: 1180, height: 800)
         .windowResizability(.contentMinSize)
         .commands {
             CommandGroup(after: .appInfo) {

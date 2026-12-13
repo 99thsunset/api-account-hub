@@ -49,11 +49,23 @@ function communitySite(value) {
   const createdAt = value.createdAt == null ? now()
     : typeof value.createdAt === 'number' ? value.createdAt : (new Date(value.createdAt).getTime() - APPLE_EPOCH) / 1000;
   if (!Number.isFinite(createdAt) || !Number.isFinite(toDate(createdAt).getTime())) throw new Error('公益站目录日期无效。');
-  return { id: value.id.toUpperCase(), invitationURL: invitationURL(value.invitationURL),
+  const name = value.name == null ? null : text(value.name, '公益站名称', 100);
+  return { id: value.id.toUpperCase(), name, invitationURL: invitationURL(value.invitationURL),
     apiBaseURL: address(value.apiBaseURL, 'API 调用地址'), createdAt };
 }
 
-const communitySiteCatalog = Object.freeze(builtInCommunitySites.map((site) => Object.freeze(communitySite(site))));
+function communitySiteEntries(values) {
+  if (!Array.isArray(values) || values.length === 0 || values.length > 100) throw new Error('公益站目录不能为空或超过 100 项。');
+  const entries = values.map(communitySite);
+  const ids = new Set();
+  for (const entry of entries) {
+    if (ids.has(entry.id)) throw new Error('公益站目录包含重复标识。');
+    ids.add(entry.id);
+  }
+  return entries;
+}
+
+const communitySiteCatalog = Object.freeze(communitySiteEntries(builtInCommunitySites).map((site) => Object.freeze(site)));
 
 function endpoint(value = '') {
   if (typeof value !== 'string' || value.length > 2048 || value.startsWith('//') || /[\\#\u0000-\u0020]/.test(value)
@@ -181,12 +193,71 @@ function normalizeSnapshot(input) {
     providers, communitySites, credentials };
 }
 
+function parseBalance(value) {
+  const raw = String(value ?? '').trim();
+  if (!raw || raw.length > 128) return null;
+  const match = /^([+-]?)(?:(\d+)(?:\.(\d*))?|\.(\d+))(?:[eE]([+-]?\d+))?$/.exec(raw);
+  if (!match) return null;
+
+  const integer = match[2] || '0';
+  const fraction = match[2] ? (match[3] || '') : match[4];
+  const exponent = Number(match[5] || 0);
+  if (!Number.isSafeInteger(exponent) || Math.abs(exponent) > 100) return null;
+
+  let coefficient = BigInt(`${integer}${fraction}` || '0');
+  if (match[1] === '-') coefficient = -coefficient;
+  let scale = fraction.length - exponent;
+  if (scale < 0) {
+    coefficient *= 10n ** BigInt(-scale);
+    scale = 0;
+  }
+  if (scale > 100) return null;
+  return { coefficient, scale };
+}
+
+function formatDecimal(coefficient, scale) {
+  const negative = coefficient < 0n;
+  let digits = (negative ? -coefficient : coefficient).toString();
+  if (scale > 0) {
+    digits = digits.padStart(scale + 1, '0');
+    const split = digits.length - scale;
+    digits = `${digits.slice(0, split)}.${digits.slice(split)}`.replace(/0+$/, '').replace(/\.$/, '');
+  }
+  return `${negative ? '-' : ''}${digits}`;
+}
+
+function balanceTotals(accounts = []) {
+  const totals = new Map();
+  for (const account of accounts) {
+    const parsed = parseBalance(account.balance);
+    if (!parsed) continue;
+    const rawUnit = typeof account.balanceUnit === 'string' ? account.balanceUnit.trim() : '';
+    const unit = rawUnit ? rawUnit.toUpperCase() : null;
+    const key = unit || '';
+    const current = totals.get(key);
+    if (!current) {
+      totals.set(key, { unit, ...parsed });
+      continue;
+    }
+    const scale = Math.max(current.scale, parsed.scale);
+    const coefficient = current.coefficient * (10n ** BigInt(scale - current.scale))
+      + parsed.coefficient * (10n ** BigInt(scale - parsed.scale));
+    totals.set(key, { unit: current.unit, coefficient, scale });
+  }
+
+  return [...totals.values()]
+    .map(({ unit, coefficient, scale }) => ({ unit, value: formatDecimal(coefficient, scale) }))
+    .sort((left, right) => (left.unit || '').localeCompare(right.unit || ''));
+}
+
 function summary(providers, communitySites = []) {
   const accounts = providers.flatMap((p) => p.accounts);
   const keys = accounts.flatMap((a) => a.keys);
   return { providerCount: providers.length, communitySiteCount: communitySites.length, accountCount: accounts.length, keyCount: keys.length,
-    enabledKeyCount: keys.filter((k) => k.isEnabled).length };
+    enabledKeyCount: keys.filter((k) => k.isEnabled).length,
+    balanceTotals: balanceTotals(accounts),
+    providerBalanceTotals: Object.fromEntries(providers.map((provider) => [provider.id, balanceTotals(provider.accounts)])) };
 }
 
 module.exports = { now, uuid, toDate, sameDay, text, address, endpoint, checkInSettings, syncSettings, balanceProbeSettings, balanceProbeDue,
-  invitationURL, invitationOrigin, communitySite, communitySiteCatalog, credentialNames, normalizeSnapshot, summary, statuses };
+  invitationURL, invitationOrigin, communitySite, communitySiteEntries, communitySiteCatalog, credentialNames, normalizeSnapshot, balanceTotals, summary, statuses };
