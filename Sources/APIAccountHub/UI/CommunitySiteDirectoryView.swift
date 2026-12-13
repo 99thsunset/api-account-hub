@@ -3,42 +3,25 @@ import SwiftUI
 
 struct CommunitySiteDirectoryView: View {
     let sites: [CommunitySite]
-    let onAdd: () -> Void
-    let onEdit: (CommunitySite) -> Void
     let onCreateProvider: (CommunitySite) -> Void
-    let onDelete: (CommunitySite) -> Void
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 22) {
-                HStack(alignment: .top, spacing: 20) {
-                    VStack(alignment: .leading, spacing: 7) {
-                        Text("公益站目录")
-                            .modifier(HubTheme.scaledFont(size: 27, weight: .semibold, design: .rounded))
-                            .foregroundStyle(.primary)
-                        Text("只记录邀请链接和 API 调用地址，可直接创建中转站。")
-                            .modifier(HubTheme.scaledFont(size: 12))
-                            .foregroundStyle(.secondary)
-                    }
-
-                    Spacer(minLength: 8)
-
-                    Button(action: onAdd) {
-                        Label("添加公益站", systemImage: "plus")
-                    }
-                    .buttonStyle(.borderedProminent)
-                    .tint(HubTheme.accent)
+                VStack(alignment: .leading, spacing: 7) {
+                    Text("公益站目录")
+                        .modifier(HubTheme.scaledFont(size: 27, weight: .semibold, design: .rounded))
+                        .foregroundStyle(.primary)
+                    Text("软件预置并维护公益站目录，可直接创建中转站。")
+                        .modifier(HubTheme.scaledFont(size: 12))
+                        .foregroundStyle(.secondary)
                 }
 
                 if sites.isEmpty {
                     ContentUnavailableView {
-                        Label("目录还是空的", systemImage: "heart.text.square")
+                        Label("当前没有可用公益站", systemImage: "heart.text.square")
                     } description: {
-                        Text("添加公益站邀请链接和 API 调用地址后，可以一键创建中转站。")
-                    } actions: {
-                        Button("添加公益站", action: onAdd)
-                            .buttonStyle(.borderedProminent)
-                            .tint(HubTheme.accent)
+                        Text("公益站目录由软件维护更新，请稍后再试。")
                     }
                     .frame(maxWidth: .infinity, minHeight: 340)
                     .background(HubTheme.surface, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
@@ -78,18 +61,6 @@ struct CommunitySiteDirectoryView: View {
                 }
 
                 Spacer(minLength: 5)
-
-                Menu {
-                    Button("编辑目录项", systemImage: "pencil") { onEdit(site) }
-                    Button("删除目录项", systemImage: "trash", role: .destructive) { onDelete(site) }
-                } label: {
-                    Image(systemName: "ellipsis.circle")
-                        .font(.system(size: 16))
-                        .foregroundStyle(.secondary)
-                        .frame(width: 32, height: 32)
-                }
-                .menuStyle(.borderlessButton)
-                .help("公益站目录操作")
             }
 
             addressRow(title: "邀请链接", value: site.invitationURL, canOpen: true)
@@ -143,85 +114,6 @@ struct CommunitySiteDirectoryView: View {
             .buttonStyle(.plain)
             .foregroundStyle(HubTheme.accent)
             .help("复制\(title)")
-        }
-    }
-}
-
-struct CommunitySiteEditorSheet: View {
-    let existingSite: CommunitySite?
-    let onSave: (UUID?, String, String) throws -> Void
-
-    @Environment(\.dismiss) private var dismiss
-    @State private var invitationURL: String
-    @State private var apiBaseURL: String
-    @State private var errorMessage: String?
-
-    init(
-        existingSite: CommunitySite?,
-        onSave: @escaping (UUID?, String, String) throws -> Void
-    ) {
-        self.existingSite = existingSite
-        self.onSave = onSave
-        _invitationURL = State(initialValue: existingSite?.invitationURL ?? "")
-        _apiBaseURL = State(initialValue: existingSite?.apiBaseURL ?? "")
-    }
-
-    var body: some View {
-        VStack(spacing: 0) {
-            Form {
-                Section("公益站信息") {
-                    TextField("邀请链接", text: $invitationURL)
-                        .textFieldStyle(.roundedBorder)
-                        .font(.system(.body, design: .monospaced))
-
-                    TextField("API 调用地址", text: $apiBaseURL)
-                        .textFieldStyle(.roundedBorder)
-                        .font(.system(.body, design: .monospaced))
-
-                    Text("目录只保存这两个地址。创建中转站时，名称从邀请链接域名生成，官网使用该链接的根域名。")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-
-                if let errorMessage {
-                    Section {
-                        Label(errorMessage, systemImage: "exclamationmark.circle.fill")
-                            .foregroundStyle(.red)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-                }
-            }
-            .formStyle(.grouped)
-
-            Divider()
-
-            HStack {
-                Spacer()
-                Button("取消", role: .cancel) { dismiss() }
-                    .keyboardShortcut(.cancelAction)
-                Button(existingSite == nil ? "添加目录项" : "保存", action: save)
-                    .keyboardShortcut(.defaultAction)
-                    .disabled(!canSave)
-            }
-            .padding(18)
-        }
-        .frame(minWidth: 500, idealWidth: 560, maxWidth: 680, minHeight: 300)
-        .onChange(of: invitationURL) { _, _ in errorMessage = nil }
-        .onChange(of: apiBaseURL) { _, _ in errorMessage = nil }
-    }
-
-    private var canSave: Bool {
-        !invitationURL.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-            && !apiBaseURL.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-    }
-
-    private func save() {
-        do {
-            try onSave(existingSite?.id, invitationURL, apiBaseURL)
-            dismiss()
-        } catch {
-            errorMessage = error.localizedDescription
         }
     }
 }

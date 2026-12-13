@@ -1,6 +1,6 @@
 'use strict';
 const { contextBridge, ipcRenderer } = require('electron');
-const allowed = new Set(['getState', 'saveProvider', 'deleteProvider', 'saveCommunitySite', 'deleteCommunitySite',
+const allowed = new Set(['getState', 'saveProvider', 'deleteProvider',
   'createProviderFromCommunitySite', 'saveAccount', 'deleteAccount', 'saveKey',
   'deleteKey', 'setKeyEnabled', 'openPortal', 'copy', 'probe', 'sync', 'checkIn', 'backup', 'restore', 'exportJSON',
   'launchAtLogin', 'checkForUpdates', 'downloadUpdate', 'installUpdate', 'openWindowsRelease', 'copyCommunitySite',

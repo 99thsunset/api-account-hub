@@ -44,28 +44,27 @@ test('URL 校验保留路径前缀，并拒绝凭据、查询参数和非 HTTP �
   for (const value of ['//evil.test/api', '/\\evil.test', 'https://evil.test', '/api#test', ' /api']) assert.throws(() => d.endpoint(value));
 });
 
-test('公益站目录保留邀请参数，只根据邀请链接创建站点官网', (t) => {
+test('公益站目录由软件预置，用户不能添加或删除且仍可快速创建中转站', (t) => {
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'iapi-community-site-test-'));
   t.after(() => fs.rmSync(directory, { recursive: true, force: true }));
   const store = new Store(directory, vault());
-  const communitySiteID = d.uuid();
-  store.mutate('saveCommunitySite', { communitySiteID, invitationURL: 'https://www.community.example/join?invite=fixture#start',
-    apiBaseURL: 'https://api.community.example/v1' });
-  const site = store.state().communitySites[0];
-  assert.equal(site.invitationURL, 'https://www.community.example/join?invite=fixture#start');
-  assert.equal(site.apiBaseURL, 'https://api.community.example/v1');
-  assert.throws(() => store.mutate('saveCommunitySite', { communitySiteID: d.uuid(),
-    invitationURL: 'https://user:pass@community.example/join', apiBaseURL: 'https://api.community.example/v1' }));
+  const sites = store.state().communitySites;
+  assert.equal(sites.length, 4);
+  const site = sites[0];
+  assert.equal(site.invitationURL, 'https://xingchiapi.com/');
+  assert.equal(site.apiBaseURL, 'https://api.xingchiapi.com');
+  assert.throws(() => store.mutate('saveCommunitySite', { invitationURL: 'https://user:pass@community.example/join',
+    apiBaseURL: 'https://api.community.example/v1' }), /不支持/);
+  assert.throws(() => store.mutate('deleteCommunitySite', { communitySiteID: site.id }), /不支持/);
 
-  const created = store.mutate('createProviderFromCommunitySite', { communitySiteID });
-  assert.equal(created.providers[0].name, 'community.example');
-  assert.equal(created.providers[0].websiteURL, 'https://www.community.example');
+  const created = store.mutate('createProviderFromCommunitySite', { communitySiteID: site.id });
+  assert.equal(created.providers[0].name, 'xingchiapi.com');
+  assert.equal(created.providers[0].websiteURL, 'https://xingchiapi.com');
   assert.equal(created.providers[0].baseURL, site.apiBaseURL);
   assert.deepEqual(created.providers[0].accounts, []);
-  assert.deepEqual(new Store(directory, store.vault).state().communitySites, [site]);
+  assert.deepEqual(new Store(directory, store.vault).state().communitySites, sites);
 
-  store.mutate('deleteCommunitySite', { communitySiteID });
-  assert.equal(store.state().communitySites.length, 0);
+  assert.equal(store.state().communitySites.length, 4);
   assert.equal(store.state().providers.length, 1);
 });
 
@@ -79,9 +78,12 @@ test('公益站邀请链接接受查询参数但限定 HTTP 与 HTTPS', () => {
 
 test('备份规范化兼容 Swift 日期与缺省字段，拒绝重复标识和游离凭据', () => {
   const source = fixture();
+  source.communitySites = [{ id: d.uuid(), invitationURL: 'https://user.example/invite',
+    apiBaseURL: 'https://api.user.example/v1', createdAt: d.now() }];
   source.providers[0].accounts[0].checkInSettings = null;
   source.providers[0].createdAt = '2026-12-07T00:00:00Z';
   const normalized = d.normalizeSnapshot(source);
+  assert.deepEqual(normalized.communitySites, d.communitySiteCatalog);
   assert.equal(d.toDate(normalized.providers[0].createdAt).toISOString(), '2026-12-07T00:00:00.000Z');
   assert.equal(normalized.providers[0].accounts[0].checkInSettings.isEnabled, false);
   const repeated = fixture(); repeated.providers.push(repeated.providers[0]);

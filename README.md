@@ -2,11 +2,11 @@
 
 一个本地 macOS 桌面工具，用来整理 API 中转站、多个登录账号及其 API Key。
 
-macOS 下载：[v1.1.3 应用包](https://github.com/99thsunset/api-account-hub/releases/download/v1.1.3/APIAccountHub-1.1.3-arm64.zip) · [版本说明](https://github.com/99thsunset/api-account-hub/releases/tag/v1.1.3)。需要 Apple Silicon Mac 与 macOS 14 或更新版本。
+macOS 下载：[v1.1.5 应用包](https://github.com/99thsunset/api-account-hub/releases/download/v1.1.5/APIAccountHub-1.1.5-arm64.zip) · [版本说明](https://github.com/99thsunset/api-account-hub/releases/tag/v1.1.5)。需要 Apple Silicon Mac 与 macOS 14 或更新版本。
 
-Windows 10 / 11 64 位版本位于 [`windows/`](windows/README.md)，使用独立的 Electron 应用，支持多站点、多账号、多 Key、网页登录同步、签到和加密备份迁移。构建便携版使用 `cd windows && npm ci && npm run build:win`，产物为 `windows/dist/APIAccountHub-0.1.2-windows-x64.zip`；解压全部文件后运行 `APIAccountHub.exe`。两个平台可通过 `.iapibackup` 加密备份交换资料，网页登录会话需要重新登录。
+Windows 10 / 11 64 位版本位于 [`windows/`](windows/README.md)，使用独立的 Electron 应用，支持多站点、多账号、多 Key、网页登录同步、签到和加密备份迁移。构建便携版使用 `cd windows && npm ci && npm run build:win`，产物为 `windows/dist/APIAccountHub-0.1.3-windows-x64.zip`；解压全部文件后运行 `APIAccountHub.exe`。两个平台可通过 `.iapibackup` 加密备份交换资料，网页登录会话需要重新登录。
 
-Windows 下载：[安装包](https://github.com/99thsunset/api-account-hub/releases/download/windows-v0.1.2/APIAccountHub-0.1.2-windows-x64-setup.exe) · [便携 ZIP](https://github.com/99thsunset/api-account-hub/releases/download/windows-v0.1.2/APIAccountHub-0.1.2-windows-x64.zip) · [版本说明](https://github.com/99thsunset/api-account-hub/releases/tag/windows-v0.1.2)。从 v0.1.2 开始，启动时立即检查更新；发现较新版本后会锁定应用，直到安装版完成安装或便携版替换整个文件夹。首次检查遇到 GitHub 网络故障时仍可使用并重试。v0.1.1 及更早版本尚无强制门禁，首次升级仍需通过旧版更新提示安装 v0.1.2。Windows 使用独立版本标签，macOS 在线更新继续使用带签名 appcast 的 macOS Release。
+Windows 下载：[安装包](https://github.com/99thsunset/api-account-hub/releases/download/windows-v0.1.3/APIAccountHub-0.1.3-windows-x64-setup.exe) · [便携 ZIP](https://github.com/99thsunset/api-account-hub/releases/download/windows-v0.1.3/APIAccountHub-0.1.3-windows-x64.zip) · [版本说明](https://github.com/99thsunset/api-account-hub/releases/tag/windows-v0.1.3)。从 v0.1.2 开始，启动时立即检查更新；发现较新版本后会锁定应用，直到安装版完成安装或便携版替换整个文件夹。首次检查遇到 GitHub 网络故障时仍可使用并重试。v0.1.1 及更早版本尚无强制门禁，首次升级仍需通过旧版更新提示安装 v0.1.2。Windows 使用独立版本标签，macOS 在线更新继续使用带签名 appcast 的 macOS Release。
 
 ## 运行
 
@@ -22,13 +22,13 @@ swift run APIAccountHub
 sh scripts/build-app.sh
 ```
 
-应用包会生成在 `build/API账号聚合.app`。默认版本为 1.1.3（构建号 5），发布构建可设置 `APP_VERSION` 和 `APP_BUILD`。
+应用包会生成在 `build/API账号聚合.app`。默认版本为 1.1.5（构建号 8），发布构建可设置 `APP_VERSION` 和 `APP_BUILD`。
 
 ## 在线更新与发布
 
 应用内置 Sparkle 2.10.1，默认每天检查 GitHub Releases 的签名 appcast。也可从应用菜单或 macOS“设置”的“软件更新”中手动检查。下载更新后，Sparkle 会显示发行说明并在用户确认后安装。更新使用独立 Ed25519 密钥签名，并要求签名 appcast、验证下载包和匹配应用 Bundle ID。
 
-v1.1.3 标记为 Sparkle 关键更新，不提供“跳过此版本”，旧版仍可选择稍后安装。此标记不会远程锁定旧版客户端；Windows 的应用功能门禁由独立更新器实现。发布校验会拒绝缺少本次关键更新标记的 appcast。
+v1.1.3 发布时标记为 Sparkle 关键更新，不提供“跳过此版本”，旧版仍可选择稍后安装。此标记不会远程锁定旧版客户端；Windows 的应用功能门禁由独立更新器实现。该发布流程会校验关键更新标记。
 
 早期尚未内置 Sparkle 的版本不能在线更新。首次升级到带更新器的版本需要从 GitHub Releases 手动下载一次，之后即可在线检查和安装新版本。
 
@@ -43,7 +43,7 @@ Sparkle 私钥保存在该仓库的 Actions Secret `SPARKLE_EDDSA_PRIVATE_KEY` �
 ## 功能
 
 - 默认打开工作台看板，汇总中转站、账号、API Key 与已启用密钥数量，并可直接进入站点详情。
-- 提供独立的公益站目录，每项只记录邀请链接和 API 调用地址；按邀请链接域名生成站点名称和官网地址，可一键创建中转站。目录随本地资料保存，并包含在加密备份和全部信息 JSON 导出中。
+- 提供软件预置维护的公益站目录（星驰 API、AgentRouter、APIfuli、OpenMinds）；用户可打开或复制邀请入口和 API 地址，并一键创建中转站。普通用户不能添加、编辑或删除目录项；目录随软件版本更新，并包含在备份和全部信息 JSON 导出中。
 - 添加、编辑和删除多个中转站，每个中转站维护一个官网地址和一个 API 请求地址。
 - 在每个中转站下创建多个账号，维护账号名称、登录账号和登录密码。
 - 每个账号可复制登录账号和登录密码。选择账号打开官网后，登录页面会尝试自动填入已保存的凭据；也可手动重新填入，不会自动提交表单。
@@ -71,7 +71,7 @@ Sparkle 私钥保存在该仓库的 Actions Secret `SPARKLE_EDDSA_PRIVATE_KEY` �
 
 ## 本地数据与密钥
 
-中转站名称、官网地址、API 请求地址、可选同步接口设置、账号名称、登录账号和 Key 标签保存在 `~/Library/Application Support/APIAccountHub/providers.json`。公益站目录的邀请链接和 API 调用地址单独保存在同目录的 `community-sites.json`，目录和文件权限分别为 `700` 和 `600`。登录密码、GitHub 密码、TOTP 密钥和 API Key 实际值保存在 `~/Library/Application Support/APIAccountHub/Credentials/credentials.json`，该目录权限为 `700`，文件权限为 `600`。这些凭据未加密，同一 macOS 用户运行的其他程序仍可能读取，建议开启 FileVault。加密备份使用独立密码保护，不会改变日常凭据文件的存储格式。AgentRouter 登录模块只会在精确的 `https://github.com` 页面填入为该账号保存的 GitHub 凭据；普通服务商网页登录仍只填入登记官网同源的可见输入框，不会自动提交。
+中转站名称、官网地址、API 请求地址、可选同步接口设置、账号名称、登录账号和 Key 标签保存在 `~/Library/Application Support/APIAccountHub/providers.json`。公益站目录由软件内置维护，不作为本机可编辑资料保存；历史版本创建的 `community-sites.json` 会保留，但不再读取。登录密码、GitHub 密码、TOTP 密钥和 API Key 实际值保存在 `~/Library/Application Support/APIAccountHub/Credentials/credentials.json`，该目录权限为 `700`，文件权限为 `600`。这些凭据未加密，同一 macOS 用户运行的其他程序仍可能读取，建议开启 FileVault。加密备份使用独立密码保护，不会改变日常凭据文件的存储格式。AgentRouter 登录模块只会在精确的 `https://github.com` 页面填入为该账号保存的 GitHub 凭据；普通服务商网页登录仍只填入登记官网同源的可见输入框，不会自动提交。
 
 应用不会读取或修改 macOS 钥匙串。升级前保存在钥匙串中的登录密码和 API Key 不会自动载入，请在账号资料和 API Key 编辑界面重新保存。原钥匙串条目会保留。
 

@@ -1,6 +1,7 @@
 'use strict';
 
 const { randomUUID } = require('node:crypto');
+const builtInCommunitySites = require('./community-sites.cjs');
 const APPLE_EPOCH = 978307200000;
 const now = () => (Date.now() - APPLE_EPOCH) / 1000;
 const uuid = () => randomUUID().toUpperCase();
@@ -51,6 +52,8 @@ function communitySite(value) {
   return { id: value.id.toUpperCase(), invitationURL: invitationURL(value.invitationURL),
     apiBaseURL: address(value.apiBaseURL, 'API 调用地址'), createdAt };
 }
+
+const communitySiteCatalog = Object.freeze(builtInCommunitySites.map((site) => Object.freeze(communitySite(site))));
 
 function endpoint(value = '') {
   if (typeof value !== 'string' || value.length > 2048 || value.startsWith('//') || /[\\#\u0000-\u0020]/.test(value)
@@ -113,10 +116,7 @@ function normalizeSnapshot(input) {
     }
     return [...new Set(value)];
   }
-  const communitySites = (input.communitySites ?? []).map(communitySite);
-  if (communitySites.length > 10000 || new Set(communitySites.map((site) => site.id)).size !== communitySites.length) {
-    throw new Error('公益站目录无效或包含重复标识。');
-  }
+  const communitySites = communitySiteCatalog;
   const providers = input.providers.map((p) => {
     if (!p || !Array.isArray(p.accounts) || p.accounts.length > 2000) throw new Error('站点账号列表无效。');
     return { id: id(p.id, 0), name: text(p.name, '站点名称'), baseURL: address(p.baseURL, 'API 地址'),
@@ -165,4 +165,4 @@ function summary(providers, communitySites = []) {
 }
 
 module.exports = { now, uuid, toDate, sameDay, text, address, endpoint, checkInSettings, syncSettings,
-  invitationURL, invitationOrigin, communitySite, credentialNames, normalizeSnapshot, summary, statuses };
+  invitationURL, invitationOrigin, communitySite, communitySiteCatalog, credentialNames, normalizeSnapshot, summary, statuses };

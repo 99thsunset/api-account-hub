@@ -4,9 +4,9 @@
 
 ## 使用
 
-解压 `APIAccountHub-0.1.2-windows-x64.zip` 到固定目录，然后运行 `APIAccountHub.exe`。请保留同一目录内的全部运行时文件，不能单独复制 EXE。便携版会在启动后及每 12 小时检查更新；发现新版本时会锁定主界面并打开对应 Windows Release，需退出应用、替换整个文件夹后重新启动。
+解压 `APIAccountHub-0.1.3-windows-x64.zip` 到固定目录，然后运行 `APIAccountHub.exe`。请保留同一目录内的全部运行时文件，不能单独复制 EXE。便携版会在启动后及每 12 小时检查更新；发现新版本时会锁定主界面并打开对应 Windows Release，需退出应用、替换整个文件夹后重新启动。
 
-也可从 [Windows v0.1.2 Release](https://github.com/99thsunset/api-account-hub/releases/tag/windows-v0.1.2) 下载 `APIAccountHub-0.1.2-windows-x64-setup.exe`，安装到当前 Windows 用户目录。安装版会在启动时、每 12 小时及电脑唤醒后检查更新。发现新版本后应用进入强制更新页，期间不能使用账号与资料功能；用户可下载更新并重启安装。检查或下载失败时会保留重试和 Release 页面入口。首次检查 GitHub 失败则允许继续使用。
+也可从 [Windows v0.1.3 Release](https://github.com/99thsunset/api-account-hub/releases/tag/windows-v0.1.3) 下载 `APIAccountHub-0.1.3-windows-x64-setup.exe`，安装到当前 Windows 用户目录。安装版会在启动时、每 12 小时及电脑唤醒后检查更新。发现新版本后应用进入强制更新页，期间不能使用账号与资料功能；用户可下载更新并重启安装。检查或下载失败时会保留重试和 Release 页面入口。首次检查 GitHub 失败则允许继续使用。
 
 v0.1.1 及更早版本未包含强制更新门禁，因此不能通过服务端远程锁定这些旧客户端；首次升级到 v0.1.2 仍须在旧版更新提示中完成安装。安装 v0.1.2 后，后续被发现的新版会强制完成更新才能继续使用。便携版始终需要用户手动下载 ZIP 并替换整个应用目录。
 
@@ -17,7 +17,7 @@ Windows 安装包目前未进行 Authenticode 代码签名。自动更新通过 
 3. 使用“测试”检查 `/models`；Key 可搜索、筛选、批量测试、复制、编辑、停用和导出。
 4. 在账号设置中配置每日签到。自动签到只在应用运行、系统未休眠时执行；下次启动或唤醒后检查当天到期任务。
 
-也可在侧栏打开“公益站目录”，添加邀请链接和 API 调用地址；从邀请链接域名生成的站点条目可一键创建中转站。该目录随本地资料保存，并包含在加密备份与全部信息 JSON 导出中。
+也可在侧栏打开软件预置维护的“公益站目录”，查看邀请入口和 API 调用地址，或一键创建中转站。普通用户不能添加、编辑或删除目录项；目录随软件版本更新，并包含在加密备份与全部信息 JSON 导出中。
 
 ## macOS 与 Windows 迁移
 
@@ -31,7 +31,7 @@ node scripts/verify-backup-interop.cjs
 
 ## 功能与边界
 
-- 多站点、多账号、多 Key；独立的公益站邀请链接/API 地址目录及一键创建中转站；工作台统计、账号余额和站点模型目录。
+- 多站点、多账号、多 Key；软件预置的公益站邀请入口/API 地址目录及一键创建中转站；工作台统计、账号余额和站点模型目录。
 - 每账号独立、持久的浏览器 Cookie 与存储。官网密码只在登记官网同源的可见登录表单中填写，不自动提交。浏览器不具备 Node.js 或应用 IPC 权限。
 - 登录同步优先解析页面已经成功返回的同源 JSON，再探测已知 Sub2API、New API / One API 接口。支持自定义同源相对接口及 JSON 字段路径。Sub2API Key 分页上限 1000 条，分页失败、结果不完整或合并超过 2 MB 时不写入部分列表。
 - Key 的 `/models` 结果和站点模型目录分开展示；测试超时 15 秒、最大响应 2 MB，拒绝重定向。
@@ -66,7 +66,7 @@ npm run build:win
 
 `npm run smoke` 使用临时资料和本机合成门户，验证主窗口 IPC、账号 Cookie 隔离、登录填写、同步、单次签到、Key 表单及 860px 窗口布局；不会读取已有 macOS 或 Windows 账号资料。Windows 上还使用真实 DPAPI 本地存储，macOS 上使用测试凭据适配器以避免访问系统钥匙串。
 
-`build:win` 输出 `dist/APIAccountHub-0.1.2-windows-x64.zip`，可以从 macOS 交叉构建。Windows 上还可生成带更新元数据的 NSIS 安装包：
+`build:win` 输出 `dist/APIAccountHub-0.1.3-windows-x64.zip`，可以从 macOS 交叉构建。Windows 上还可生成带更新元数据的 NSIS 安装包：
 
 ```powershell
 npm run build:installer

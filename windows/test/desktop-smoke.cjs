@@ -130,22 +130,21 @@ module.exports = async function desktopSmoke({ mainWindow, browsers, store, acti
     await settle();
     assert.equal(await evaluate("document.querySelector('#dialogError').innerText.includes('至少选择') && !document.querySelector('#dialogSubmit').disabled"), true);
     await evaluate("document.querySelector('#editor').close()");
-    await bridge('saveCommunitySite', { invitationURL: 'https://www.community.example/invite?code=smoke',
-      apiBaseURL: 'https://api.community.example/v1' });
-    const communitySite = store.data.communitySites[0];
+    const communitySite = store.state().communitySites[0];
     await evaluate("document.querySelector('#communitySitesNav').click()");
     await settle();
     assert.equal(await evaluate("document.querySelector('main h1').innerText === '公益站目录'"), true);
-    assert.equal(await evaluate("document.querySelectorAll('.community-site-address').length === 2"), true);
-    assert.equal(await evaluate("document.querySelector('.community-site').innerText.includes('https://www.community.example/invite?code=smoke')"), true);
+    assert.equal(await evaluate("document.querySelectorAll('.community-site').length === 4"), true);
+    assert.equal(await evaluate("!document.querySelector('[data-action=addCommunitySite]') && !document.querySelector('[data-action=editCommunitySite]') && !document.querySelector('[data-action=deleteCommunitySite]')"), true);
+    assert.equal(await evaluate("document.querySelector('.community-site').innerText.includes('https://xingchiapi.com')"), true);
     await capture('community-directory.png');
     await evaluate(`document.querySelector('[data-action="createProviderFromCommunitySite"][data-community-site="${communitySite.id}"]').click()`);
     await settle();
     const communityProvider = store.data.providers.at(-1);
-    assert.equal(communityProvider.name, 'community.example');
-    assert.equal(communityProvider.websiteURL, 'https://www.community.example');
-    assert.equal(communityProvider.baseURL, 'https://api.community.example/v1');
-    assert.equal(await evaluate("document.querySelector('main h1').innerText === 'community.example'"), true);
+    assert.equal(communityProvider.name, 'xingchiapi.com');
+    assert.equal(communityProvider.websiteURL, 'https://xingchiapi.com');
+    assert.equal(communityProvider.baseURL, 'https://api.xingchiapi.com');
+    assert.equal(await evaluate("document.querySelector('main h1').innerText === 'xingchiapi.com'"), true);
     console.log('SMOKE_RESULT', JSON.stringify({ ipcCRUD: true, rendererIsolation: true, portalIsolation: true, accountCookieIsolation: true,
       originAutofillManualSubmit: true, authenticatedPortalSync: true, singleCheckInSubmission: true, keyForm: true,
       compactLayout: true, emptyBatchRecoverable: true, communitySiteDirectory: true, quickProviderCreation: true,

@@ -19,55 +19,51 @@ final class AccountStoreTests: XCTestCase {
     }
 
     @MainActor
-    func testCommunitySiteCreatesProviderFromInviteOriginAndCanBeRemovedIndependently() throws {
+    func testBuiltInCommunitySiteCatalogCreatesProviderWithoutChangingCatalog() throws {
         let metadata = MemoryMetadataStore()
         let store = AccountStore(metadataStore: metadata, secretVault: MemorySecretVault())
 
-        let siteID = try store.saveCommunitySite(
-            id: nil,
-            invitationURL: "https://www.community.example/register?invite=fixture",
-            apiBaseURL: "https://api.community.example/v1"
-        )
+        XCTAssertEqual(store.communitySites, CommunitySiteCatalog.sites)
+        XCTAssertEqual(store.communitySites.map(\.invitationURL), [
+            "https://xingchiapi.com/",
+            "https://agentrouter.org/",
+            "https://apifuli.com/",
+            "https://openminds.one/"
+        ])
         let site = try XCTUnwrap(store.communitySites.first)
-        XCTAssertEqual(site.id, siteID)
-        XCTAssertEqual(site.invitationURL, "https://www.community.example/register?invite=fixture")
-        XCTAssertEqual(site.apiBaseURL, "https://api.community.example/v1")
-        XCTAssertEqual(metadata.communitySites, [site])
 
-        let providerID = try store.createProvider(fromCommunitySiteID: siteID)
+        let providerID = try store.createProvider(fromCommunitySiteID: site.id)
         let provider = try XCTUnwrap(store.providers.first(where: { $0.id == providerID }))
-        XCTAssertEqual(provider.name, "community.example")
-        XCTAssertEqual(provider.websiteURL, "https://www.community.example")
-        XCTAssertEqual(provider.baseURL, "https://api.community.example/v1")
+        XCTAssertEqual(provider.name, "xingchiapi.com")
+        XCTAssertEqual(provider.websiteURL, "https://xingchiapi.com")
+        XCTAssertEqual(provider.baseURL, "https://api.xingchiapi.com")
         XCTAssertTrue(provider.accounts.isEmpty)
-
-        try store.removeCommunitySite(id: siteID)
-        XCTAssertTrue(store.communitySites.isEmpty)
+        XCTAssertEqual(store.communitySites, CommunitySiteCatalog.sites)
         XCTAssertEqual(store.providers, [provider])
         XCTAssertTrue(metadata.communitySites.isEmpty)
     }
 
     @MainActor
-    func testCommunitySitePersistenceUsesOwnerOnlyFileAndReloads() throws {
+    func testBuiltInCommunitySiteCatalogIgnoresLegacyLocalEntries() throws {
         let directoryURL = FileManager.default.temporaryDirectory
             .appendingPathComponent("APIAccountHubCommunitySites-\(UUID().uuidString)", isDirectory: true)
         defer { try? FileManager.default.removeItem(at: directoryURL) }
 
         let repository = MetadataRepository(directoryURL: directoryURL)
-        let store = AccountStore(metadataStore: repository, secretVault: MemorySecretVault())
-        _ = try store.saveCommunitySite(
-            id: nil,
+        let legacySite = CommunitySite(
             invitationURL: "https://community.example/invite?id=fixture",
             apiBaseURL: "https://api.community.example/v1"
         )
+        try repository.saveCommunitySites([legacySite])
 
+        let store = AccountStore(metadataStore: repository, secretVault: MemorySecretVault())
         let fileURL = directoryURL.appendingPathComponent("community-sites.json")
-        let attributes = try FileManager.default.attributesOfItem(atPath: fileURL.path)
-        XCTAssertEqual((attributes[.posixPermissions] as? NSNumber)?.intValue, 0o600)
-        XCTAssertEqual(try repository.loadCommunitySites(), store.communitySites)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: fileURL.path))
+        XCTAssertEqual(try repository.loadCommunitySites(), [legacySite])
+        XCTAssertEqual(store.communitySites, CommunitySiteCatalog.sites)
 
         let reloaded = AccountStore(metadataStore: repository, secretVault: MemorySecretVault())
-        XCTAssertEqual(reloaded.communitySites, store.communitySites)
+        XCTAssertEqual(reloaded.communitySites, CommunitySiteCatalog.sites)
     }
 
     func testPortalSyncSettingsAreStoredAndRejectExternalHosts() async throws {
@@ -534,11 +530,6 @@ final class AccountStoreTests: XCTestCase {
             githubTOTPSecret: "JBSWY3DPEHPK3PXP"
         )
         try store.addKey(providerID: providerID, accountID: accountID, name: "备份 Key", secret: "backup-key-secret")
-        let communitySiteID = try store.saveCommunitySite(
-            id: nil,
-            invitationURL: "https://community.example/invite?code=backup",
-            apiBaseURL: "https://api.community.example/v1"
-        )
         let communitySite = try XCTUnwrap(store.communitySites.first)
         let backup = try await store.makeEncryptedBackup(password: password)
 
@@ -558,10 +549,10 @@ final class AccountStoreTests: XCTestCase {
 
         let summary = try await store.restoreEncryptedBackup(backup, password: password)
 
-        XCTAssertEqual(summary, BackupSummary(providers: store.providers, communitySites: [communitySite]))
+        XCTAssertEqual(summary, BackupSummary(providers: store.providers, communitySites: CommunitySiteCatalog.sites))
         XCTAssertEqual(store.providers.count, 1)
-        XCTAssertEqual(store.communitySites, [communitySite])
-        XCTAssertEqual(communitySite.id, communitySiteID)
+        XCTAssertEqual(store.communitySites, CommunitySiteCatalog.sites)
+        XCTAssertEqual(communitySite.id, CommunitySiteCatalog.sites[0].id)
         XCTAssertEqual(store.providers.first?.name, "备份站点")
         XCTAssertEqual(try store.loginPassword(for: accountID), "portal-password")
         XCTAssertEqual(try store.secret(for: try XCTUnwrap(store.providers.first?.accounts.first?.keys.first?.id)), "backup-key-secret")
@@ -569,7 +560,7 @@ final class AccountStoreTests: XCTestCase {
         XCTAssertEqual(try vault.read(account: "provider.\(accountID.uuidString).agentrouter.github-totp"), "JBSWY3DPEHPK3PXP")
         XCTAssertNil(try vault.read(account: temporaryKey.keychainAccount))
         XCTAssertEqual(metadata.providers, store.providers)
-        XCTAssertEqual(metadata.communitySites, store.communitySites)
+        XCTAssertTrue(metadata.communitySites.isEmpty)
     }
 
     @MainActor

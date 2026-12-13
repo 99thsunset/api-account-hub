@@ -6,8 +6,6 @@ struct ContentView: View {
 
     @State private var selectedDestination: SidebarDestination? = .workbench
     @State private var providerEditor: ProviderEditorRoute?
-    @State private var communitySiteEditor: CommunitySiteEditorRoute?
-    @State private var pendingDeleteCommunitySite: CommunitySite?
     @State private var pendingDeleteProvider: RelayProvider?
     @State private var errorMessage: String?
     @State private var showsError = false
@@ -73,15 +71,6 @@ struct ContentView: View {
                 }
             }
         }
-        .sheet(item: $communitySiteEditor) { route in
-            CommunitySiteEditorSheet(existingSite: route.site) { id, invitationURL, apiBaseURL in
-                _ = try store.saveCommunitySite(
-                    id: id,
-                    invitationURL: invitationURL,
-                    apiBaseURL: apiBaseURL
-                )
-            }
-        }
         .sheet(isPresented: $showsBatchCheckIn) {
             BatchCheckInSheet(store: store)
         }
@@ -105,20 +94,6 @@ struct ContentView: View {
             }
         } message: {
             Text("该中转站下的账号、登录密码和 API Key 会从应用列表及本机凭据库中删除。旧钥匙串条目会保留。")
-        }
-        .confirmationDialog(
-            "删除这个公益站目录项？",
-            isPresented: isConfirmingCommunitySiteDeletion,
-            titleVisibility: .visible
-        ) {
-            Button("删除目录项", role: .destructive) {
-                guard let site = pendingDeleteCommunitySite else { return }
-                perform { try store.removeCommunitySite(id: site.id) }
-                pendingDeleteCommunitySite = nil
-            }
-            Button("取消", role: .cancel) { pendingDeleteCommunitySite = nil }
-        } message: {
-            Text("只会移除公益站目录记录，不会影响已创建的中转站。")
         }
         .alert("操作失败", isPresented: $showsError) {
             Button("好", role: .cancel) { errorMessage = nil }
@@ -297,15 +272,12 @@ struct ContentView: View {
         } else if selectedDestination == .communitySites {
             CommunitySiteDirectoryView(
                 sites: store.communitySites,
-                onAdd: { communitySiteEditor = CommunitySiteEditorRoute(site: nil) },
-                onEdit: { communitySiteEditor = CommunitySiteEditorRoute(site: $0) },
                 onCreateProvider: { site in
                     perform {
                         let providerID = try store.createProvider(fromCommunitySiteID: site.id)
                         selectedDestination = .provider(providerID)
                     }
-                },
-                onDelete: { pendingDeleteCommunitySite = $0 }
+                }
             )
         } else if selectedDestination == .workbench {
             WorkbenchDashboardView(
@@ -342,13 +314,6 @@ struct ContentView: View {
         Binding(
             get: { pendingDeleteProvider != nil },
             set: { if !$0 { pendingDeleteProvider = nil } }
-        )
-    }
-
-    private var isConfirmingCommunitySiteDeletion: Binding<Bool> {
-        Binding(
-            get: { pendingDeleteCommunitySite != nil },
-            set: { if !$0 { pendingDeleteCommunitySite = nil } }
         )
     }
 
@@ -401,11 +366,6 @@ private enum SidebarDestination: Hashable {
     case workbench
     case communitySites
     case provider(UUID)
-}
-
-private struct CommunitySiteEditorRoute: Identifiable {
-    var site: CommunitySite?
-    var id = UUID()
 }
 
 private struct ProviderSidebarRow: View {
