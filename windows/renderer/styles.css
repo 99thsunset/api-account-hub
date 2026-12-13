@@ -102,7 +102,7 @@ body.update-required main { min-height: 100vh; display: grid; place-items: cente
 .provider-stats { margin: 0 0 22px; }
 .section-heading { display: flex; align-items: center; justify-content: space-between; gap: 15px; margin: 28px 0 15px; }
 .section-heading p { color: var(--muted); font-size: 12px; margin-top: 3px; }
-.provider-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr)); gap: 12px; max-width: 1280px; }
+.provider-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 180px), 1fr)); gap: 12px; max-width: 1280px; }
 .provider-card { min-width: 0; padding: 14px; background: var(--surface); border: 1px solid var(--line); border-radius: 10px; display: flex; flex-direction: column; gap: 11px; }
 .provider-card-heading { display: flex; align-items: center; gap: 9px; min-width: 0; }
 .provider-card-heading h3 { min-width: 0; flex: 1; font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
