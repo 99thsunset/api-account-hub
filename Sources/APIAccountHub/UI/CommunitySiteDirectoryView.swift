@@ -57,7 +57,11 @@ struct CommunitySiteDirectoryView: View {
                     .frame(maxWidth: .infinity, minHeight: 340)
                     .background(HubTheme.surface, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
                 } else {
-                    LazyVStack(spacing: 13) {
+                    LazyVGrid(
+                        columns: [GridItem(.adaptive(minimum: 370, maximum: 520), spacing: 12, alignment: .top)],
+                        alignment: .leading,
+                        spacing: 12
+                    ) {
                         ForEach(sites) { site in
                             siteCard(site)
                         }
@@ -74,44 +78,45 @@ struct CommunitySiteDirectoryView: View {
     }
 
     private func siteCard(_ site: CommunitySite) -> some View {
-        VStack(alignment: .leading, spacing: 15) {
-            HStack(spacing: 12) {
+        VStack(alignment: .leading, spacing: 9) {
+            HStack(spacing: 9) {
                 Image(systemName: "heart.text.square.fill")
-                    .font(.system(size: 19, weight: .medium))
+                    .font(.system(size: 15, weight: .medium))
                     .foregroundStyle(HubTheme.accent)
-                    .frame(width: 42, height: 42)
-                    .background(HubTheme.accent.opacity(0.09), in: RoundedRectangle(cornerRadius: 13))
+                    .frame(width: 32, height: 32)
+                    .background(HubTheme.accent.opacity(0.09), in: RoundedRectangle(cornerRadius: 10))
 
                 VStack(alignment: .leading, spacing: 3) {
                     Text(site.suggestedProviderName)
-                        .modifier(HubTheme.scaledFont(size: 16, weight: .semibold))
+                        .modifier(HubTheme.scaledFont(size: 13, weight: .semibold))
                         .foregroundStyle(.primary)
+                        .lineLimit(1)
                     Text("公益站")
-                        .modifier(HubTheme.scaledFont(size: 11, weight: .medium))
+                        .modifier(HubTheme.scaledFont(size: 10, weight: .medium))
                         .foregroundStyle(.secondary)
                 }
 
-                Spacer(minLength: 5)
+                Spacer(minLength: 4)
+
+                Button {
+                    onCreateProvider(site)
+                } label: {
+                    Label("创建中转站", systemImage: "plus")
+                        .modifier(HubTheme.scaledFont(size: 10, weight: .semibold))
+                }
+                .buttonStyle(.borderedProminent)
+                .tint(HubTheme.accent)
+                .controlSize(.small)
             }
 
             addressRow(title: "邀请链接", value: site.invitationURL)
             addressRow(title: "API 调用地址", value: site.apiBaseURL)
-
-            HStack {
-                Spacer()
-                Button {
-                    onCreateProvider(site)
-                } label: {
-                    Label("创建中转站", systemImage: "plus.app")
-                }
-                .buttonStyle(.borderedProminent)
-                .tint(HubTheme.accent)
-            }
         }
-        .padding(18)
-        .background(HubTheme.surface, in: RoundedRectangle(cornerRadius: 17, style: .continuous))
+        .padding(13)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(HubTheme.surface, in: RoundedRectangle(cornerRadius: 15, style: .continuous))
         .overlay {
-            RoundedRectangle(cornerRadius: 17, style: .continuous)
+            RoundedRectangle(cornerRadius: 15, style: .continuous)
                 .strokeBorder(HubTheme.separator.opacity(0.7), lineWidth: 1)
         }
     }
@@ -119,12 +124,12 @@ struct CommunitySiteDirectoryView: View {
     private func addressRow(title: String, value: String) -> some View {
         HStack(alignment: .top, spacing: 12) {
             Text(title)
-                .modifier(HubTheme.scaledFont(size: 11, weight: .medium))
+                .modifier(HubTheme.scaledFont(size: 10, weight: .medium))
                 .foregroundStyle(.secondary)
-                .frame(width: 82, alignment: .leading)
+                .frame(width: 74, alignment: .leading)
 
-            Text("地址已隐藏 · 复制后粘贴查看")
-                .modifier(HubTheme.scaledFont(size: 11))
+            Text("地址已隐藏")
+                .modifier(HubTheme.scaledFont(size: 10))
                 .foregroundStyle(.tertiary)
                 .frame(maxWidth: .infinity, alignment: .leading)
 
@@ -133,8 +138,10 @@ struct CommunitySiteDirectoryView: View {
                 copiedAddressTitle = NSPasteboard.general.setString(value, forType: .string) ? title : nil
             } label: {
                 Label(copiedAddressTitle == title ? "已复制" : "复制", systemImage: copiedAddressTitle == title ? "checkmark" : "doc.on.doc")
+                    .modifier(HubTheme.scaledFont(size: 10, weight: .medium))
             }
             .buttonStyle(.borderless)
+            .controlSize(.small)
             .foregroundStyle(HubTheme.accent)
             .help("复制后粘贴即可查看")
         }

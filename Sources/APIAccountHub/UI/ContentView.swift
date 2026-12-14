@@ -10,6 +10,9 @@ struct ContentView: View {
     @State private var errorMessage: String?
     @State private var showsError = false
     @State private var showsBatchCheckIn = false
+    @State private var isBatchBalanceProbeRunning = false
+    @State private var batchBalanceProbeMessage: String?
+    @State private var batchBalanceProbeError: String?
 
     var body: some View {
         NavigationSplitView {
@@ -222,7 +225,12 @@ struct ContentView: View {
                 onOpenCommunitySites: { selectedDestination = .communitySites },
                 onAddProvider: beginAddingProvider,
                 onBatchCheckIn: { showsBatchCheckIn = true },
-                batchCheckInProgress: store.batchCheckInProgress
+                onBatchBalanceProbe: startBatchBalanceProbe,
+                batchCheckInProgress: store.batchCheckInProgress,
+                isBatchBalanceProbeRunning: isBatchBalanceProbeRunning,
+                hasActiveBalanceProbe: !store.probingBalanceAccountIDs.isEmpty,
+                batchBalanceProbeMessage: batchBalanceProbeMessage,
+                batchBalanceProbeError: batchBalanceProbeError
             )
         } else if let provider = selectedProvider {
             ProviderDetailView(
@@ -238,7 +246,12 @@ struct ContentView: View {
                 onOpenCommunitySites: { selectedDestination = .communitySites },
                 onAddProvider: beginAddingProvider,
                 onBatchCheckIn: { showsBatchCheckIn = true },
-                batchCheckInProgress: store.batchCheckInProgress
+                onBatchBalanceProbe: startBatchBalanceProbe,
+                batchCheckInProgress: store.batchCheckInProgress,
+                isBatchBalanceProbeRunning: isBatchBalanceProbeRunning,
+                hasActiveBalanceProbe: !store.probingBalanceAccountIDs.isEmpty,
+                batchBalanceProbeMessage: batchBalanceProbeMessage,
+                batchBalanceProbeError: batchBalanceProbeError
             )
         }
     }
@@ -257,6 +270,35 @@ struct ContentView: View {
 
     private func beginAddingProvider() {
         providerEditor = ProviderEditorRoute(provider: nil)
+    }
+
+    private func startBatchBalanceProbe() {
+        guard !isBatchBalanceProbeRunning, store.probingBalanceAccountIDs.isEmpty else { return }
+
+        let accountCount = store.providers
+            .filter { $0.websiteURL != nil }
+            .reduce(0) { $0 + $1.accounts.count }
+        guard accountCount > 0 else { return }
+
+        isBatchBalanceProbeRunning = true
+        batchBalanceProbeMessage = nil
+        batchBalanceProbeError = nil
+
+        Task { @MainActor in
+            defer { isBatchBalanceProbeRunning = false }
+            do {
+                let failures = try await store.probeAllBalances()
+                let successes = accountCount - failures.count
+                if failures.isEmpty {
+                    batchBalanceProbeMessage = "余额探测完成：成功读取 \(successes) 个账号。"
+                } else {
+                    batchBalanceProbeMessage = "余额探测完成：\(successes) 个成功，\(failures.count) 个失败。"
+                    batchBalanceProbeError = failures.values.prefix(2).joined(separator: "；")
+                }
+            } catch {
+                batchBalanceProbeError = error.localizedDescription
+            }
+        }
     }
 
     private func perform(_ action: () throws -> Void) {

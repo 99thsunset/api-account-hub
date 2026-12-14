@@ -15,6 +15,7 @@ let dialogContext;
 let toastTimer;
 let batchRunning = false;
 let batchStop = false;
+let balanceProbeBatchRunning = false;
 const keyFilters = new Map();
 const selectedKeys = new Set();
 const expandedAccounts = new Set();
@@ -40,7 +41,7 @@ function attrs(providerID, accountID, keyID) {
 function button(action, label, ids = '', className = '', disabled = false) {
   return `<button type="button" data-action="${action}" ${ids} class="${className}"${disabled ? ' disabled' : ''}>${label}</button>`;
 }
-function busy() { return Object.keys(state.busy || {}).length > 0 || batchRunning; }
+function busy() { return Object.keys(state.busy || {}).length > 0 || batchRunning || balanceProbeBatchRunning; }
 function header(title, subtitle, actions = '') {
   return `<header class="page-header"><div><h1>${e(title)}</h1><p>${e(subtitle)}</p></div><div class="actions">${actions}</div></header>`;
 }
@@ -154,10 +155,9 @@ function communityDirectory() {
       let name = site.invitationURL;
       try { name = new URL(site.invitationURL).hostname.replace(/^www\./i, ''); } catch { /* The store validates directory URLs. */ }
       name = site.name || name;
-      return `<article class="community-site"><div class="community-site-heading"><span class="provider-initial">${e([...name][0] || '公')}</span><div><h2>${e(name)}</h2><p>公益站</p></div></div>
+      return `<article class="community-site"><div class="community-site-heading"><span class="provider-initial">${e([...name][0] || '公')}</span><div><h2>${e(name)}</h2><p>公益站</p></div>${button('createProviderFromCommunitySite', `${icon('plus')}创建中转站`, ids, 'small primary')}</div>
         <div class="community-site-address"><span>邀请链接</span><code>地址已隐藏 · 复制后粘贴查看</code><div class="actions">${button('copyCommunityInvitation', '复制', ids, 'small quiet')}</div></div>
-        <div class="community-site-address"><span>API 调用地址</span><code>地址已隐藏 · 复制后粘贴查看</code><div class="actions">${button('copyCommunityAPI', '复制', ids, 'small quiet')}</div></div>
-        <div class="community-site-footer">${button('createProviderFromCommunitySite', `${icon('plus')}创建中转站`, ids, 'primary')}</div></article>`;
+        <div class="community-site-address"><span>API 调用地址</span><code>地址已隐藏 · 复制后粘贴查看</code><div class="actions">${button('copyCommunityAPI', '复制', ids, 'small quiet')}</div></div></article>`;
     }).join('')}</div>`
       : `<section class="empty-state">${icon('globe')}<h2>当前没有可用公益站</h2><p>公益站目录由软件维护更新，请稍后再试。</p></section>`);
 }
@@ -165,10 +165,12 @@ function communityDirectory() {
 function dashboard() {
   const s = state.summary;
   const models = [...new Set(state.providers.flatMap((p) => p.accounts.flatMap((a) => a.syncedModels)))].sort();
+  const hasBalanceProbeAccounts = state.providers.some((p) => p.websiteURL && p.accounts.length);
   return header('工作台', '在一个地方管理中转站、账号与 API Key。',
-    button('communitySites', `${icon('globe')}公益站目录`)
-    + button('batchCheckIn', '批量签到', '', '', !state.providers.some((p) => p.accounts.length) || busy())
-    + button('addProvider', `${icon('plus')}添加中转站`, '', 'primary', busy()))
+    button('communitySites', `${icon('globe')}公益站目录`, '', 'workbench-action')
+    + button('batchCheckIn', `${icon('check')}批量签到`, '', 'workbench-action', !state.providers.some((p) => p.accounts.length) || busy())
+    + button('probeAllBalances', `${icon('refresh')}${balanceProbeBatchRunning ? '正在探测余额…' : '批量探测余额'}`, '', 'workbench-action', !hasBalanceProbeAccounts || busy())
+    + button('addProvider', `${icon('plus')}添加中转站`, '', 'primary workbench-action', busy()))
     + `<dl class="summary-strip">${[['中转站', s.providerCount], ['账号', s.accountCount], ['API Key', s.keyCount], ['已启用 Key', s.enabledKeyCount], ['余额合计', balanceText(s.balanceTotals)]]
       .map(([label, value]) => `<div class="summary-item${label === '余额合计' ? ' balance-metric' : ''}"><dt>${label}</dt><dd>${e(value ?? 0)}</dd></div>`).join('')}</dl>`
     + (state.providers.length ? `<div class="section-heading"><h2>我的中转站</h2><span class="muted helper">${state.providers.length} 个站点</span></div><div class="provider-grid">${state.providers.map((p) => {
@@ -402,7 +404,14 @@ const handlers = {
   deleteProvider: (ids) => confirmDelete('deleteProvider', ids), deleteAccount: (ids) => confirmDelete('deleteAccount', ids), deleteKey: (ids) => confirmDelete('deleteKey', ids),
   closeDialog: () => { if (batchRunning) { batchStop = true; notice('已请求停止，当前账号完成后不再执行后续项。'); } else $('#editor').close(); },
   openPortal: (ids) => invoke('openPortal', ids), sync: (ids) => invoke('sync', ids), checkIn: (ids) => invoke('checkIn', ids), probe: (ids) => invoke('probe', ids),
-  probeBalance: (ids) => invoke('probeBalance', ids), probeAllBalances: () => invoke('probeAllBalances'),
+  probeBalance: (ids) => invoke('probeBalance', ids),
+  probeAllBalances: async () => {
+    if (balanceProbeBatchRunning) return;
+    balanceProbeBatchRunning = true;
+    render();
+    try { return await invoke('probeAllBalances'); }
+    finally { balanceProbeBatchRunning = false; render(); }
+  },
   saveBalanceProbeSettings: () => invoke('updateBalanceProbeSettings', {
     isEnabled: $('#balanceProbeEnabled').checked,
     intervalHours: Number($('#balanceProbeInterval').value)

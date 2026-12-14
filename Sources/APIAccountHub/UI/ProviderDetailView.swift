@@ -215,65 +215,81 @@ struct ProviderDetailView: View {
     }
 
     private var providerBanner: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            HStack(spacing: 16) {
-                Text(provider.name)
-                    .modifier(HubTheme.scaledFont(size: 27, weight: .semibold, design: .rounded))
-                    .foregroundStyle(.white)
-                    .lineLimit(2)
-                    .minimumScaleFactor(0.82)
+        ViewThatFits(in: .horizontal) {
+            HStack(alignment: .center, spacing: 17) {
+                providerIdentity
+                    .frame(width: 205, alignment: .leading)
 
-                Spacer(minLength: 4)
+                Rectangle()
+                    .fill(.white.opacity(0.24))
+                    .frame(width: 1, height: 82)
 
-                ZStack {
-                    RoundedRectangle(cornerRadius: 24, style: .continuous)
-                        .fill(.white.opacity(0.11))
-                        .frame(width: 76, height: 76)
-
-                    Image(systemName: "server.rack")
-                        .modifier(HubTheme.scaledFont(size: 30, weight: .light))
-                        .foregroundStyle(.white)
-                }
-                .overlay {
-                    RoundedRectangle(cornerRadius: 24, style: .continuous)
-                        .strokeBorder(.white.opacity(0.38), lineWidth: 1)
-                }
-                .accessibilityHidden(true)
+                providerLinks
+                    .frame(minWidth: 360, maxWidth: .infinity, alignment: .leading)
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
 
-            Rectangle()
-                .fill(.white.opacity(0.25))
-                .frame(height: 1)
-
-            providerLinks
+            VStack(alignment: .leading, spacing: 11) {
+                providerIdentity
+                Rectangle()
+                    .fill(.white.opacity(0.25))
+                    .frame(height: 1)
+                providerLinks
+            }
         }
         .foregroundStyle(.white)
-        .padding(.horizontal, 22)
-        .padding(.vertical, 20)
+        .padding(.horizontal, 19)
+        .padding(.vertical, 16)
         .background {
-            RoundedRectangle(cornerRadius: 23, style: .continuous)
+            RoundedRectangle(cornerRadius: 19, style: .continuous)
                 .fill(HubTheme.accent)
                 .overlay(alignment: .topTrailing) {
                     Circle()
                         .fill(.white.opacity(0.11))
-                        .frame(width: 220, height: 220)
-                        .blur(radius: 26)
-                        .offset(x: 90, y: -130)
-                        .clipShape(RoundedRectangle(cornerRadius: 23, style: .continuous))
+                        .frame(width: 180, height: 180)
+                        .blur(radius: 24)
+                        .offset(x: 78, y: -108)
+                        .clipShape(RoundedRectangle(cornerRadius: 19, style: .continuous))
                 }
                 .overlay {
-                    RoundedRectangle(cornerRadius: 23, style: .continuous)
+                    RoundedRectangle(cornerRadius: 19, style: .continuous)
                         .strokeBorder(.white.opacity(0.22), lineWidth: 1)
                 }
         }
-        .shadow(color: HubTheme.accent.opacity(0.14), radius: 18, y: 8)
+        .shadow(color: HubTheme.accent.opacity(0.13), radius: 14, y: 6)
+    }
+
+    private var providerIdentity: some View {
+        HStack(spacing: 12) {
+            Text(provider.name)
+                .modifier(HubTheme.scaledFont(size: 25, weight: .semibold, design: .rounded))
+                .foregroundStyle(.white)
+                .lineLimit(2)
+                .minimumScaleFactor(0.78)
+                .frame(maxWidth: .infinity, alignment: .leading)
+
+            ZStack {
+                RoundedRectangle(cornerRadius: 17, style: .continuous)
+                    .fill(.white.opacity(0.11))
+                    .frame(width: 54, height: 54)
+
+                Image(systemName: "server.rack")
+                    .modifier(HubTheme.scaledFont(size: 23, weight: .light))
+                    .foregroundStyle(.white)
+            }
+            .overlay {
+                RoundedRectangle(cornerRadius: 17, style: .continuous)
+                    .strokeBorder(.white.opacity(0.38), lineWidth: 1)
+            }
+            .accessibilityHidden(true)
+        }
     }
 
     private var providerSummary: some View {
         LazyVGrid(
-            columns: [GridItem(.adaptive(minimum: 118, maximum: 220), spacing: 12)],
+            columns: Array(repeating: GridItem(.flexible(minimum: 62), spacing: 9), count: 5),
             alignment: .leading,
-            spacing: 12
+            spacing: 9
         ) {
             ProviderMetricView(title: "账号", value: provider.accounts.count.formatted())
             ProviderMetricView(title: "API Key", value: allKeys.count.formatted())
@@ -290,7 +306,7 @@ struct ProviderDetailView: View {
     }
 
     private var providerLinks: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        VStack(alignment: .leading, spacing: 7) {
             addressRow(title: "API 请求地址", value: provider.baseURL) {
                 copyButton(identifier: "base-url", title: "复制 API 地址") {
                     copy(provider.baseURL, identifier: "base-url")
@@ -630,8 +646,9 @@ private struct ProviderMetricView: View {
                 ))
                 .monospacedDigit()
                 .foregroundStyle(HubTheme.accent)
-                .lineLimit(title == "余额合计" ? 2 : 1)
-                .minimumScaleFactor(0.72)
+                .lineLimit(1)
+                .truncationMode(.tail)
+                .minimumScaleFactor(title == "余额合计" ? 0.55 : 0.72)
                 .help(value)
 
             Text(title)

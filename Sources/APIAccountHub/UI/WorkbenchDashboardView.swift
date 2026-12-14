@@ -7,7 +7,12 @@ struct WorkbenchDashboardView: View {
     let onOpenCommunitySites: () -> Void
     let onAddProvider: () -> Void
     let onBatchCheckIn: () -> Void
+    let onBatchBalanceProbe: () -> Void
     let batchCheckInProgress: BatchCheckInProgress?
+    let isBatchBalanceProbeRunning: Bool
+    let hasActiveBalanceProbe: Bool
+    let batchBalanceProbeMessage: String?
+    let batchBalanceProbeError: String?
 
     var body: some View {
         ScrollView {
@@ -47,21 +52,58 @@ struct WorkbenchDashboardView: View {
     }
 
     private var headerActions: some View {
-        HStack(spacing: 10) {
-            Button(action: onBatchCheckIn) {
-                if let progress = batchCheckInProgress, progress.isRunning {
-                    Label("签到进度 \(progress.completedCount)/\(progress.items.count)", systemImage: "calendar.badge.clock")
-                } else {
-                    Label("批量签到", systemImage: "calendar.badge.checkmark")
+        VStack(alignment: .trailing, spacing: 6) {
+            HStack(spacing: 8) {
+                Button(action: onBatchCheckIn) {
+                    if let progress = batchCheckInProgress, progress.isRunning {
+                        Label("签到进度 \(progress.completedCount)/\(progress.items.count)", systemImage: "calendar.badge.clock")
+                    } else {
+                        Label("批量签到", systemImage: "calendar.badge.checkmark")
+                    }
                 }
+                .buttonStyle(.bordered)
+                .tint(HubTheme.accent)
+                .controlSize(.regular)
+                .disabled(providers.flatMap(\.accounts).isEmpty)
+
+                Button(action: onBatchBalanceProbe) {
+                    if isBatchBalanceProbeRunning {
+                        ProgressView()
+                            .controlSize(.small)
+                        Text("正在探测余额")
+                    } else {
+                        Label("批量探测余额", systemImage: "arrow.clockwise.circle")
+                    }
+                }
+                .buttonStyle(.bordered)
+                .tint(HubTheme.accent)
+                .controlSize(.regular)
+                .disabled(isBatchBalanceProbeRunning || hasActiveBalanceProbe || !hasBalanceProbeAccounts)
+
+                Button(action: onOpenCommunitySites) {
+                    Label("公益站目录", systemImage: "heart.text.square")
+                        .modifier(HubTheme.scaledFont(size: 12, weight: .semibold))
+                }
+                .buttonStyle(.bordered)
+                .tint(HubTheme.accent)
+                .controlSize(.regular)
+
+                addProviderButton
             }
-            .disabled(providers.flatMap(\.accounts).isEmpty)
-            Button(action: onOpenCommunitySites) {
-                Label("公益站目录", systemImage: "heart.text.square")
-                    .modifier(HubTheme.scaledFont(size: 12, weight: .semibold))
+
+            if let batchBalanceProbeError {
+                Label(batchBalanceProbeMessage ?? batchBalanceProbeError, systemImage: "exclamationmark.circle.fill")
+                    .modifier(HubTheme.scaledFont(size: 10, weight: .medium))
+                    .foregroundStyle(.red)
+                    .lineLimit(1)
+                    .help(batchBalanceProbeError)
+            } else if let batchBalanceProbeMessage {
+                Label(batchBalanceProbeMessage, systemImage: "checkmark.circle.fill")
+                    .modifier(HubTheme.scaledFont(size: 10, weight: .medium))
+                    .foregroundStyle(.green)
+                    .lineLimit(1)
+                    .help(batchBalanceProbeMessage)
             }
-            .buttonStyle(.bordered)
-            addProviderButton
         }
     }
 
@@ -91,9 +133,9 @@ struct WorkbenchDashboardView: View {
 
     private var summaryRibbon: some View {
         LazyVGrid(
-            columns: [GridItem(.adaptive(minimum: 118, maximum: 220), spacing: 18)],
+            columns: Array(repeating: GridItem(.flexible(minimum: 70), spacing: 12), count: 5),
             alignment: .leading,
-            spacing: 16
+            spacing: 12
         ) {
             ForEach(metrics) { metric in
                 DashboardMetricView(metric: metric)
@@ -224,18 +266,20 @@ struct WorkbenchDashboardView: View {
     private var metrics: [DashboardMetric] {
         let keys = providers.flatMap(\.accounts).flatMap(\.keys)
         let accounts = providers.flatMap(\.accounts)
-        let accountsWithBalance = providers.flatMap(\.accounts).filter { $0.balance != nil }
-        let modelCount = Set(providers.flatMap(\.accounts).flatMap(\.syncedModels)).count
 
         return [
             DashboardMetric(title: "中转站", value: providers.count.formatted()),
             DashboardMetric(title: "账号", value: accounts.count.formatted()),
             DashboardMetric(title: "API Key", value: keys.count.formatted()),
-            DashboardMetric(title: "已启用", value: keys.filter(\.isEnabled).count.formatted()),
-            DashboardMetric(title: "余额数据", value: accountsWithBalance.count.formatted()),
-            DashboardMetric(title: "余额合计", value: BalanceSummary.text(for: accounts)),
-            DashboardMetric(title: "站点模型", value: modelCount.formatted())
+            DashboardMetric(title: "已启用 Key", value: keys.filter(\.isEnabled).count.formatted()),
+            DashboardMetric(title: "余额合计", value: BalanceSummary.text(for: accounts))
         ]
+    }
+
+    private var hasBalanceProbeAccounts: Bool {
+        providers.contains { provider in
+            provider.websiteURL != nil && !provider.accounts.isEmpty
+        }
     }
 }
 
@@ -260,8 +304,9 @@ private struct DashboardMetricView: View {
                 .monospacedDigit()
                 .foregroundStyle(HubTheme.accent)
                 .contentTransition(.numericText())
-                .lineLimit(metric.title == "余额合计" ? 2 : 1)
-                .minimumScaleFactor(0.75)
+                .lineLimit(1)
+                .truncationMode(.tail)
+                .minimumScaleFactor(metric.title == "余额合计" ? 0.55 : 0.75)
                 .help(metric.value)
 
             Text(metric.title)
