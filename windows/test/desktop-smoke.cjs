@@ -131,8 +131,10 @@ module.exports = async function desktopSmoke({ mainWindow, browsers, store, acti
         baseURL: `https://api-${index}.example.test/v1`
       });
     }
+    mainWindow.setContentSize(1280, 850);
     await evaluate("document.querySelector('[data-action=dashboard]').click()");
     await settle();
+    assert.equal(await evaluate('window.innerWidth'), 1280);
     assert.equal(await evaluate("document.querySelectorAll('.provider-card').length === 4"), true);
     assert.equal(await evaluate("getComputedStyle(document.querySelector('.provider-grid')).gridTemplateColumns.split(' ').length === 4"), true);
     assert.equal(await evaluate("document.querySelectorAll('.summary-item').length === 5 && getComputedStyle(document.querySelector('.summary-strip')).gridTemplateRows.split(' ').length === 1"), true);

@@ -35,10 +35,12 @@ struct WorkbenchDashboardView: View {
         ViewThatFits(in: .horizontal) {
             HStack(alignment: .center, spacing: 16) {
                 headerTitle
+                    .fixedSize(horizontal: true, vertical: false)
                 Spacer(minLength: 8)
                 headerActions
+                    .fixedSize(horizontal: true, vertical: false)
             }
-            .fixedSize(horizontal: true, vertical: false)
+            .frame(maxWidth: .infinity)
 
             VStack(alignment: .leading, spacing: 12) {
                 headerTitle
@@ -90,6 +92,7 @@ struct WorkbenchDashboardView: View {
 
                 addProviderButton
             }
+            .modifier(HubTheme.scaledFont(size: 12, weight: .semibold))
 
             if let batchBalanceProbeError {
                 Label(batchBalanceProbeMessage ?? batchBalanceProbeError, systemImage: "exclamationmark.circle.fill")
