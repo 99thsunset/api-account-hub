@@ -33,6 +33,32 @@ module.exports = async function desktopSmoke({ mainWindow, browsers, store, acti
   assert.equal(updateState.phase, 'current');
   assert.equal(updateState.installed, false);
   const currentState = await bridge('getState');
+  mainWindow.show();
+  await settle();
+  mainWindow.webContents.send('hub:state', { ...currentState, busy: { first: '正在签到', second: '正在签到' } });
+  await settle();
+  assert.equal(await evaluate("!document.querySelector('#eggCheckInLoading').hidden"), true);
+  await evaluate("document.querySelector('#eggCheckInLoading video').load()");
+  for (let i = 0; i < 100; i++) {
+    if (await evaluate("document.querySelector('#eggCheckInLoading video').readyState >= 2")) break;
+    await delay(50);
+  }
+  assert.equal(await evaluate("document.querySelector('#eggCheckInLoading video').error === null"), true);
+  assert.equal(await evaluate("Math.abs(document.querySelector('#eggCheckInLoading video').duration - 6) < .05"), true);
+  await evaluate("document.querySelector('#eggCheckInLoading video').play()");
+  for (let i = 0; i < 100; i++) {
+    if (await evaluate("document.querySelector('#eggCheckInLoading video').currentTime > 0")) break;
+    await delay(50);
+  }
+  assert.equal(await evaluate("document.querySelector('#eggCheckInLoading video').currentTime > 0 && !document.querySelector('#eggCheckInLoading video').paused"), true);
+  await capture('egg-loading.png');
+  mainWindow.webContents.send('hub:state', { ...currentState, busy: { second: '正在签到' } });
+  await settle();
+  assert.equal(await evaluate("!document.querySelector('#eggCheckInLoading').hidden"), true);
+  mainWindow.webContents.send('hub:state', currentState);
+  await settle();
+  assert.equal(await evaluate("document.querySelector('#eggCheckInLoading').hidden && document.querySelector('#eggCheckInLoading video').paused"), true);
+  mainWindow.hide();
   mainWindow.webContents.send('hub:state', { ...currentState, update: {
     phase: 'available', currentVersion: '0.1.0', availableVersion: '0.2.0', installed: false
   } });
@@ -92,6 +118,7 @@ module.exports = async function desktopSmoke({ mainWindow, browsers, store, acti
       checkInSettings: { mode: 'page', buttonSelector: '#checkin' } });
     const a = store.data.providers[0].accounts[0];
     const ids = { providerID: p.id, accountID: a.id };
+    await assert.rejects(browsers.fetchAnnouncements(p.id, a.id), /未加密/);
     const first = await browsers.open(p.id, a.id, false);
     await delay(300);
     await browsers.fill(first, false);
@@ -141,6 +168,17 @@ module.exports = async function desktopSmoke({ mainWindow, browsers, store, acti
     assert.equal(await evaluate("Math.abs(document.querySelector('.page-header .actions').getBoundingClientRect().right - document.querySelector('.summary-strip').getBoundingClientRect().right) < 1"), true);
     assert.equal(await evaluate("!!document.querySelector('#main [data-action=probeAllBalances]') && !document.querySelector('.sidebar [data-action=communitySites]')"), true);
     assert.equal(await evaluate("document.querySelector('.provider-card').innerText.includes('API') && document.querySelector('.provider-card').innerText.includes('官网')"), true);
+    const announcementState = await bridge('getState');
+    mainWindow.webContents.send('hub:state', { ...announcementState, announcementFeeds: [{
+      providerID: p.id, websiteURL: p.websiteURL, accountID: a.id, status: 'succeeded', message: '',
+      fetchedAt: new Date().toISOString(), items: [{ id: 'synthetic-1', title: '<b>公告标题</b>',
+        content: '<img src=x onerror=alert(1)>仅作为文字显示', publishedAt: null }]
+    }] });
+    await settle();
+    assert.equal(await evaluate("document.querySelector('.announcement-item summary').innerText.includes('<b>公告标题</b>') && !document.querySelector('.announcement-item img')"), true);
+    await capture('announcements.png');
+    mainWindow.webContents.send('hub:state', announcementState);
+    await settle();
     await capture('workbench.png');
     await evaluate("document.querySelector('#main [data-action=probeAllBalances]').click()");
     for (let i = 0; i < 200; i++) {
@@ -200,6 +238,7 @@ module.exports = async function desktopSmoke({ mainWindow, browsers, store, acti
     assert.equal(await evaluate("!document.querySelector('[data-action=addCommunitySite]') && !document.querySelector('[data-action=editCommunitySite]') && !document.querySelector('[data-action=deleteCommunitySite]')"), true);
     assert.equal(await evaluate("!document.querySelector('main').innerText.includes('https://xingchiapi.com/') && !document.querySelector('main').innerText.includes('https://api.xingchiapi.com')"), true);
     assert.equal(await evaluate("!document.querySelector('[data-action=openCommunityInvitation]')"), true);
+    assert.equal(await evaluate("document.querySelectorAll('[data-action=openVpnSettings]').length === 1 && document.querySelector('.community-site-network-help').innerText.includes('第三方 VPN')"), true);
     await capture('community-directory.png');
     mainWindow.setContentSize(860, 740);
     await settle();
@@ -223,6 +262,7 @@ module.exports = async function desktopSmoke({ mainWindow, browsers, store, acti
       originAutofillManualSubmit: true, authenticatedPortalSync: true, readOnlyBalanceProbe: true,
       singleCheckInSubmission: true, keyForm: true, balanceProbeSettings: true,
       compactLayout: true, emptyBatchRecoverable: true, communitySiteDirectory: true, quickProviderCreation: true,
+      sixSecondVideoPlayback: true, concurrentCheckInLoading: true, safeAnnouncementRendering: true, vpnGuidance: true,
       runtime: process.platform, screenshotDirectory: directory }));
   } finally { server.closeAllConnections(); await new Promise((resolve) => server.close(resolve)); }
 };

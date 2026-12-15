@@ -13,6 +13,7 @@ struct APIAccountHubApp: App {
                 .task {
                     accountStore.startAutomaticCheckIns()
                     accountStore.startAutomaticBalanceProbes()
+                    accountStore.startAutomaticAnnouncements()
                     await accountStore.refreshCommunitySites()
                 }
         }

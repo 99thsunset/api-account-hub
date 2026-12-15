@@ -15,6 +15,36 @@ let dialogContext;
 let toastTimer;
 let batchRunning = false;
 let batchStop = false;
+
+const pendingCheckIns = new Set();
+function synchronizeEggCheckInLoading() {
+  const checkingIn = pendingCheckIns.size > 0 || Object.values(state.busy || {}).includes('正在签到');
+  setEggCheckInLoading($('#eggCheckInLoading'), checkingIn && !batchRunning);
+}
+function setEggCheckInLoading(element, visible) {
+  if (!element) return;
+  element.hidden = !visible;
+  const video = element.querySelector('video');
+  if (!video) return;
+  const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  if (!visible || document.hidden || reduceMotion || !element.getClientRects().length) {
+    video.pause();
+    return;
+  }
+  video.play().catch((error) => {
+    if (error.name !== 'AbortError' && !video.dataset.playbackWarning) {
+      video.dataset.playbackWarning = 'true';
+      console.warn('签到动画无法播放，将保留封面。', error.name);
+    }
+  });
+}
+
+document.addEventListener('visibilitychange', () => {
+  for (const element of document.querySelectorAll('.egg-loading:not([hidden])')) setEggCheckInLoading(element, true);
+});
+window.matchMedia('(prefers-reduced-motion: reduce)').addEventListener('change', () => {
+  for (const element of document.querySelectorAll('.egg-loading:not([hidden])')) setEggCheckInLoading(element, true);
+});
 let balanceProbeBatchRunning = false;
 const keyFilters = new Map();
 const selectedKeys = new Set();
@@ -104,6 +134,7 @@ function mandatoryUpdatePage(update) {
 }
 
 function render() {
+  synchronizeEggCheckInLoading();
   const update = state.update || {};
   document.body.classList.toggle('update-required', update.mandatory === true);
   if (update.mandatory === true) {
@@ -155,9 +186,12 @@ function communityDirectory() {
       let name = site.invitationURL;
       try { name = new URL(site.invitationURL).hostname.replace(/^www\./i, ''); } catch { /* The store validates directory URLs. */ }
       name = site.name || name;
+      let isOpenMinds = false;
+      try { isOpenMinds = /(^|\.)openminds\.one$/i.test(new URL(site.invitationURL).hostname); } catch { /* The store validates directory URLs. */ }
       return `<article class="community-site"><div class="community-site-heading"><span class="provider-initial">${e([...name][0] || '公')}</span><div><h2>${e(name)}</h2><p>公益站</p></div>${button('createProviderFromCommunitySite', `${icon('plus')}创建中转站`, ids, 'small primary')}</div>
         <div class="community-site-address"><span>邀请链接</span><code>地址已隐藏 · 复制后粘贴查看</code><div class="actions">${button('copyCommunityInvitation', '复制', ids, 'small quiet')}</div></div>
-        <div class="community-site-address"><span>API 调用地址</span><code>地址已隐藏 · 复制后粘贴查看</code><div class="actions">${button('copyCommunityAPI', '复制', ids, 'small quiet')}</div></div></article>`;
+        <div class="community-site-address"><span>API 调用地址</span><code>地址已隐藏 · 复制后粘贴查看</code><div class="actions">${button('copyCommunityAPI', '复制', ids, 'small quiet')}</div></div>
+        ${isOpenMinds ? `<div class="community-site-network-help"><p>遇到“同一网络今天领取的账号太多”提示时，可断开 VPN 后重新打开邀请链接；第三方 VPN 请在对应客户端中关闭。</p>${button('openVpnSettings', '打开 VPN 设置', '', 'small')}</div>` : ''}</article>`;
     }).join('')}</div>`
       : `<section class="empty-state">${icon('globe')}<h2>当前没有可用公益站</h2><p>公益站目录由软件维护更新，请稍后再试。</p></section>`);
 }
@@ -181,7 +215,26 @@ function dashboard() {
         <div class="provider-card-address"><span>官网</span><code title="${e(p.websiteURL || '未填写')}">${e(p.websiteURL || '未填写')}</code>${p.websiteURL ? button('copyWebsiteAddress', '复制', attrs(p.id), 'small quiet') : ''}</div>
         <div class="provider-card-footer"><span>${p.accounts.length} 个账号 · ${keyCount} 个 Key</span><span title="${e(balanceText(providerBalances))}">余额 ${e(balanceText(providerBalances))}</span></div></article>`;
     }).join('')}</div>` : `<section class="empty-state">${icon('key')}<h2>把账号和 Key 放在一起</h2><p>从工作台右上角添加中转站，为它创建账号，再保存对应的 API Key。已有 macOS 资料，也可以通过加密备份迁入。</p><div class="actions">${button('restore', '从加密备份恢复')}</div><div class="onboard-steps"><span>${icon('globe')}添加站点</span><span>${icon('key')}整理密钥</span><span>${icon('check')}测试连接</span></div></section>`)
+    + announcementsSection()
     + (models.length ? `<div class="section-heading"><div><h2>全站模型目录</h2><p>来自站点同步；单个 Key 的模型权限请在账号详情查看。</p></div><span class="helper">${models.length} 个模型</span></div>${modelTags(models)}` : '');
+}
+
+function announcementsSection() {
+  const feeds = state.announcementFeeds || [];
+  return `<section class="announcements-section"><div class="section-heading"><div><h2>站点公告</h2><p>启动时拉取，运行期间每 30 分钟刷新。需登录的公告沿用账号网页登录状态。</p></div>${button('refreshAnnouncements', state.announcementsRefreshing ? '正在拉取…' : '刷新公告', '', 'small', state.announcementsRefreshing)}</div>
+    ${state.announcementCacheError ? `<p class="helper">${e(state.announcementCacheError)}</p>` : ''}
+    ${state.providers.length ? state.providers.map((provider) => {
+      const feed = feeds.find((item) => item.providerID === provider.id && item.websiteURL === provider.websiteURL
+        && (item.accountID == null || provider.accounts.some((account) => account.id === item.accountID)));
+      const label = !provider.websiteURL ? '未配置官网' : !feed ? state.announcementsRefreshing ? '正在拉取' : '等待拉取'
+        : { succeeded: feed.items.length ? `${feed.items.length} 条` : '暂无公告', needsLogin: '需要登录',
+          unsupported: '接口暂不支持', failed: '拉取失败' }[feed.status];
+      return `<article class="announcement-feed"><div class="announcement-heading"><h3>${e(provider.name)}</h3><span class="helper">${e(label)}</span>${button('provider', '查看账号', attrs(provider.id), 'small quiet')}</div>
+        ${feed?.message ? `<p class="helper">${e(feed.message)}</p>` : ''}
+        ${feed?.fetchedAt ? `<p class="helper">最近成功拉取：${e(date(feed.fetchedAt))}${feed.status === 'succeeded' ? '' : ' · 显示上次内容'}</p>` : ''}
+        ${(feed?.items || []).map((item) => `<details class="announcement-item"><summary>${e(item.title)}${item.publishedAt ? `<time>${e(date(item.publishedAt))}</time>` : ''}</summary><p>${e(item.content)}</p></details>`).join('')}
+      </article>`;
+    }).join('') : '<p class="helper">添加中转站后，这里会汇总站点公告。</p>'}</section>`;
 }
 
 function providerDetail() {
@@ -268,7 +321,7 @@ function settings() {
       ? button('openWindowsRelease', `下载便携版 ${e(update.availableVersion)}`, '', 'primary')
       : button('checkForUpdates', update.phase === 'checking' ? '正在检查…' : '检查更新', '', '', ['checking', 'downloading', 'installing'].includes(update.phase));
   return header('数据与设置', '备份、迁移和本机运行设置。')
-    + `<section class="settings-section"><h2>软件更新</h2><p>当前版本 ${e(update.currentVersion || state.version || '0.1.8')} · ${updateStatus}</p>${updateActions}<p class="helper">应用会在启动时立即检查、每 12 小时复查，并在电脑唤醒后补查。发现新版后必须完成更新才能继续使用；便携版需替换整个应用文件夹。需要网络连接 GitHub。</p></section>`
+    + `<section class="settings-section"><h2>软件更新</h2><p>当前版本 ${e(update.currentVersion || state.version || '0.1.8')} · ${updateStatus}</p>${updateActions}<p class="helper">应用会在启动时立即检查、每 12 小时复查，并在电脑唤醒后补查。发现新版时可继续使用当前版本，并自行选择下载和安装；便携版需替换整个应用文件夹。需要网络连接 GitHub。</p></section>`
     + `<section class="settings-section"><h2>加密备份与恢复</h2><p>备份包含全部站点、账号、API Key 和登录凭据，使用独立密码加密。Windows 与 macOS 版本可以互相恢复加密备份。网页登录会话需要重新登录。</p><div class="actions">${button('backup', icon('shield') + '创建加密备份')}${button('restore', '恢复加密备份', '', '', busy())}</div></section>
     <section class="settings-section"><h2>导出资料</h2><p>导出全部信息为 JSON，包含登录密码、GitHub 密码、TOTP 密钥和 API Key 的明文值。用于迁移或自行处理，请将文件保存在可信位置。</p>${button('exportAll', '导出全部信息')}</section>
     <section class="settings-section"><h2>余额探测</h2><p>使用每个账号的独立网页登录会话，只读取账户余额，不同步或修改 API Key。定时任务会在应用运行且电脑唤醒时执行。</p><label class="check-label"><input type="checkbox" id="balanceProbeEnabled"${balanceProbe.isEnabled ? ' checked' : ''}><span>开启定时余额探测</span></label><label class="form-field probe-interval">探测周期<select id="balanceProbeInterval">${[6, 12, 24, 48, 72, 168].map((hours) => `<option value="${hours}"${balanceProbe.intervalHours === hours ? ' selected' : ''}>每 ${hours} 小时</option>`).join('')}</select></label><div class="actions">${button('saveBalanceProbeSettings', '保存探测设置', '', 'primary')}${button('probeAllBalances', '立即探测全部账号')}</div></section>
@@ -366,6 +419,8 @@ async function performBatchCheckIn() {
   const items = [...$('#dialogBody').querySelectorAll('input[name="batchAccount"]:checked')].map((v) => ({ providerID: v.dataset.provider, accountID: v.value }));
   if (!items.length) throw new Error('请至少选择一个账号。');
   batchRunning = true; batchStop = false;
+  $('#dialogBody').insertAdjacentHTML('afterbegin', '<div class="egg-loading egg-loading--dialog" id="batchEggLoading" role="status" aria-live="polite"><video muted loop playsinline preload="metadata" poster="../assets/egg-handoff-loading-poster.jpg"><source src="../assets/egg-handoff-loading.mp4" type="video/mp4"></video><div><strong>一代人有一代人的领鸡蛋方式</strong><span>正在交接鸡蛋…</span></div></div>');
+  setEggCheckInLoading($('#batchEggLoading'), true);
   $('#dialogSubmit').disabled = true;
   $('#dialogSubmit').textContent = '正在签到…';
   $('#editor').querySelectorAll('[data-action="closeDialog"]').forEach((v) => { v.textContent = '完成当前项后停止'; });
@@ -379,6 +434,8 @@ async function performBatchCheckIn() {
       catch (error) { target.textContent = error.message; }
     }
   } finally {
+    setEggCheckInLoading($('#batchEggLoading'), false);
+    $('#batchEggLoading')?.remove();
     batchRunning = false;
     $('#dialogSubmit').textContent = batchStop ? '已停止' : '已完成';
     $('#editor').querySelectorAll('[data-action="closeDialog"]').forEach((v) => { v.textContent = '关闭'; });
@@ -390,6 +447,8 @@ const handlers = {
   dashboard: () => { route = 'dashboard'; render(); }, settings: () => { route = 'settings'; render(); },
   communitySites: () => { route = 'communitySites'; render(); },
   refreshCommunitySites: () => invoke('refreshCommunitySites'),
+  refreshAnnouncements: () => invoke('refreshAnnouncements'),
+  openVpnSettings: () => invoke('openVpnSettings'),
   provider: (ids) => { route = ids.providerID; $('#main').scrollTop = 0; render(); },
   addProvider: () => providerForm(), editProvider: (ids) => providerForm(ids),
   copyCommunityInvitation: (ids) => invoke('copyCommunitySite', { ...ids, field: 'invitationURL' }),
@@ -403,7 +462,12 @@ const handlers = {
   addKey: (ids) => keyForm(ids), editKey: (ids) => keyForm(ids),
   deleteProvider: (ids) => confirmDelete('deleteProvider', ids), deleteAccount: (ids) => confirmDelete('deleteAccount', ids), deleteKey: (ids) => confirmDelete('deleteKey', ids),
   closeDialog: () => { if (batchRunning) { batchStop = true; notice('已请求停止，当前账号完成后不再执行后续项。'); } else $('#editor').close(); },
-  openPortal: (ids) => invoke('openPortal', ids), sync: (ids) => invoke('sync', ids), checkIn: (ids) => invoke('checkIn', ids), probe: (ids) => invoke('probe', ids),
+  openPortal: (ids) => invoke('openPortal', ids), sync: (ids) => invoke('sync', ids), checkIn: async (ids) => {
+    pendingCheckIns.add(ids.accountID);
+    synchronizeEggCheckInLoading();
+    try { return await invoke('checkIn', ids); }
+    finally { pendingCheckIns.delete(ids.accountID); synchronizeEggCheckInLoading(); }
+  }, probe: (ids) => invoke('probe', ids),
   probeBalance: (ids) => invoke('probeBalance', ids),
   probeAllBalances: async () => {
     if (balanceProbeBatchRunning) return;

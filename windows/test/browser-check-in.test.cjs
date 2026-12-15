@@ -15,6 +15,14 @@ vm.runInNewContext(require('node:fs').readFileSync(browserPath, 'utf8'), {
 }, { filename: browserPath });
 const { PortalBrowsers } = moduleContext.exports;
 
+test('公告在创建浏览器前拒绝 HTTP 与 URL 凭据', async () => {
+  for (const websiteURL of ['http://example.test', 'https://name:password@example.test']) {
+    const browser = Object.create(PortalBrowsers.prototype);
+    browser.store = { find: () => ({ provider: { websiteURL } }) };
+    await assert.rejects(browser.fetchAnnouncements('provider-1', null), /未加密或无效地址/);
+  }
+});
+
 function fixture(status) {
   const listeners = new Map();
   let destroyed = false;

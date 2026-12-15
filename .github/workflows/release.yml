@@ -33,7 +33,7 @@ jobs:
           APP_BUILD: ${{ github.run_number }}
         run: |
           set -euo pipefail
-          if [[ "$APP_VERSION" =~ ^v([0-9]+\.[0-9]+\.[0-9]+)$ ]]; then
+          if [[ "$APP_VERSION" =~ ^v([0-9]+\.[0-9]+\.[0-9]+)(-preview\.[0-9]+)?$ ]]; then
             version="${BASH_REMATCH[1]}"
           else
             printf 'Tag must use vMAJOR.MINOR.PATCH, received %s\n' "$APP_VERSION" >&2
@@ -48,7 +48,7 @@ jobs:
           APP_BUILD: ${{ github.run_number }}
         run: |
           set -euo pipefail
-          if [[ "$APP_VERSION" =~ ^v([0-9]+\.[0-9]+\.[0-9]+)$ ]]; then
+          if [[ "$APP_VERSION" =~ ^v([0-9]+\.[0-9]+\.[0-9]+)(-preview\.[0-9]+)?$ ]]; then
             version="${BASH_REMATCH[1]}"
           else
             printf 'Tag must use vMAJOR.MINOR.PATCH, received %s\n' "$APP_VERSION" >&2
@@ -129,7 +129,7 @@ jobs:
         working-directory: windows
         run: |
           $version = node -p "require('./package.json').version"
-          if ($env:GITHUB_REF_NAME -ne "v$version") {
+          if (($env:GITHUB_REF_NAME -ne "v$version") -and ($env:GITHUB_REF_NAME -notmatch ('^v' + [regex]::Escape($version) + '-preview\.\d+$'))) {
             throw "Release tag $env:GITHUB_REF_NAME does not match Windows package version $version"
           }
       - run: npm ci
@@ -185,31 +185,50 @@ jobs:
           RELEASE_DIRECTORY: ${{ runner.temp }}/release
         run: |
           set -euo pipefail
-          if [[ "$GITHUB_REF_NAME" =~ ^v([0-9]+\.[0-9]+\.[0-9]+)$ ]]; then
+          if [[ "$GITHUB_REF_NAME" =~ ^v([0-9]+\.[0-9]+\.[0-9]+)(-preview\.[0-9]+)?$ ]]; then
             version="${BASH_REMATCH[1]}"
           else
             printf 'Tag must use vMAJOR.MINOR.PATCH, received %s\n' "$GITHUB_REF_NAME" >&2
             exit 1
           fi
-          gh release create "$GITHUB_REF_NAME" "$RELEASE_DIRECTORY"/* \
-            --repo "$GITHUB_REPOSITORY" \
-            --title "API 账号聚合 $version" \
-            --notes-file scripts/release-notes.md \
-            --latest
+          previous_latest="$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq '.tag_name')"
+          echo "PREVIOUS_LATEST_TAG=$previous_latest" >> "$GITHUB_ENV"
+          if [[ "$GITHUB_REF_NAME" == *-preview.* ]]; then
+            gh release create "$GITHUB_REF_NAME" "$RELEASE_DIRECTORY"/* \
+              --repo "$GITHUB_REPOSITORY" \
+              --title "API 账号聚合 $version 预览版" \
+              --notes-file scripts/release-notes.md \
+              --prerelease --latest=false
+          else
+            gh release create "$GITHUB_REF_NAME" "$RELEASE_DIRECTORY"/* \
+              --repo "$GITHUB_REPOSITORY" \
+              --title "API 账号聚合 $version" \
+              --notes-file scripts/release-notes.md \
+              --latest
+          fi
       - name: Verify both platform packages are published together
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
+          version="$(printf '%s' "$GITHUB_REF_NAME" | sed -E 's/^v([0-9]+\.[0-9]+\.[0-9]+)(-preview\.[0-9]+)?$/\1/')"
+          prerelease="$(gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --json isPrerelease --jq '.isPrerelease')"
+          latest_tag="$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq '.tag_name')"
+          if [[ "$GITHUB_REF_NAME" == *-preview.* ]]; then
+            [[ "$prerelease" == true ]] || { printf 'Preview release is not marked prerelease.\n' >&2; exit 1; }
+            [[ "$latest_tag" == "$PREVIOUS_LATEST_TAG" ]] || { printf 'Preview release changed Latest from %s to %s.\n' "$PREVIOUS_LATEST_TAG" "$latest_tag" >&2; exit 1; }
+          else
+            [[ "$prerelease" == false && "$latest_tag" == "$GITHUB_REF_NAME" ]] || { printf 'Stable release is not marked Latest.\n' >&2; exit 1; }
+          fi
           assets="$(gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name')"
           printf '%s\n' "$assets" | sort
           for required in \
-            "APIAccountHub-${GITHUB_REF_NAME#v}-arm64.zip" \
-            "APIAccountHub-${GITHUB_REF_NAME#v}-arm64.md" \
+            "APIAccountHub-${version}-arm64.zip" \
+            "APIAccountHub-${version}-arm64.md" \
             appcast.xml \
-            "APIAccountHub-${GITHUB_REF_NAME#v}-windows-x64-setup.exe" \
-            "APIAccountHub-${GITHUB_REF_NAME#v}-windows-x64-setup.exe.blockmap" \
-            "APIAccountHub-${GITHUB_REF_NAME#v}-windows-x64.zip" \
+            "APIAccountHub-${version}-windows-x64-setup.exe" \
+            "APIAccountHub-${version}-windows-x64-setup.exe.blockmap" \
+            "APIAccountHub-${version}-windows-x64.zip" \
             latest.yml \
             SHA256SUMS.txt; do
             if ! printf '%s\n' "$assets" | grep -Fxq "$required"; then

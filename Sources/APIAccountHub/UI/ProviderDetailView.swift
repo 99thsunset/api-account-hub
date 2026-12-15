@@ -700,6 +700,17 @@ private struct ProviderAccountCard: View {
                 .strokeBorder(HubTheme.separator.opacity(0.46), lineWidth: 1)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+        .overlay {
+            if isCheckingIn {
+                EggCheckInLoadingView()
+                    .frame(maxWidth: 320)
+                    .aspectRatio(1.92, contentMode: .fit)
+                    .padding(8)
+                    .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                    .shadow(color: .black.opacity(0.18), radius: 12, y: 5)
+                    .allowsHitTesting(false)
+            }
+        }
         .alert("操作失败", isPresented: $showsError) {
             Button("好", role: .cancel) { errorMessage = nil }
         } message: {

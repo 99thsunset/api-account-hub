@@ -14,4 +14,8 @@ windows/node_modules/
 windows/dist/
 windows/assets/PortalCheckIn.js
 windows/assets/AgentRouterGitHubLogin.js
+windows/assets/PortalAnnouncements.js
+windows/assets/egg-handoff-loading.mp4
+windows/assets/egg-handoff-loading-poster.jpg
+windows/assets/egg-loading-credits.txt
 .impeccable/review/windows/

@@ -1,0 +1,5 @@
+签到加载动画使用自制场景、动作与镜头，输出为 6 秒 MP4 及封面图。
+人物基础模型、皮肤、服装、发型与游戏骨骼权重来自 MakeHuman Community CC0 素材。
+资源许可：Creative Commons Zero (CC0 1.0 Universal)。
+许可来源：https://github.com/makehumancommunity/makehuman/blob/a8bc2d54ff0ac92e78ff71431b1023eda42bf482/LICENSE.ASSETS.md
+程序仅分发渲染视频与封面，不包含建模软件、原始模型或 Three.js。

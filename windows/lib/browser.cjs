@@ -13,11 +13,63 @@ class PortalBrowsers {
     this.store = store;
     this.callbacks = callbacks;
     this.windows = new Map();
+    this.announcementWindows = new Set();
     this.pendingOAuth = new Set();
     const assets = path.join(__dirname, '..', 'assets');
     this.checkInSource = fs.readFileSync(path.join(assets, 'PortalCheckIn.js'), 'utf8');
     this.githubSource = fs.readFileSync(path.join(assets, 'AgentRouterGitHubLogin.js'), 'utf8');
     this.syncSource = fs.readFileSync(path.join(assets, 'portal-runtime.js'), 'utf8');
+    this.announcementSource = fs.readFileSync(path.join(assets, 'PortalAnnouncements.js'), 'utf8');
+  }
+
+  async fetchAnnouncements(providerID, accountID) {
+    const { provider } = this.store.find(providerID, accountID);
+    if (!provider.websiteURL) throw new Error('请先设置官网地址。');
+    const address = new URL(provider.websiteURL);
+    if (address.protocol !== 'https:' || address.username || address.password) {
+      throw new Error('官网使用未加密或无效地址，已停止公告请求以保护网页登录会话。');
+    }
+    const origin = address.origin;
+    const partition = accountID ? `persist:account-${accountID}` : `announcements-${providerID}`;
+    const portalSession = session.fromPartition(partition);
+    portalSession.setPermissionRequestHandler((_wc, _permission, respond) => respond(false));
+    portalSession.setPermissionCheckHandler(() => false);
+    if (!portalSession.__hubDownloadGuard) {
+      portalSession.on('will-download', (event) => event.preventDefault());
+      portalSession.__hubDownloadGuard = true;
+    }
+    const window = new BrowserWindow({ show: false,
+      webPreferences: { partition, nodeIntegration: false, contextIsolation: true, sandbox: true,
+        webSecurity: true, allowRunningInsecureContent: false, devTools: false, backgroundThrottling: false } });
+    this.announcementWindows.add(window);
+    window.once('closed', () => this.announcementWindows.delete(window));
+    const allow = (raw) => { try { return new URL(raw).origin === origin; } catch { return false; } };
+    for (const eventName of ['will-navigate', 'will-redirect']) {
+      window.webContents.on(eventName, (event, url) => { if (!allow(url)) event.preventDefault(); });
+    }
+    window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+    let timer;
+    try {
+      return await Promise.race([(async () => {
+        await window.loadURL(provider.websiteURL);
+        const source = `${this.announcementSource}\nfetchPortalAnnouncements(${JSON.stringify(origin)},${JSON.stringify(provider.websiteURL)});`;
+        const raw = await window.webContents.executeJavaScript(source, true);
+        if (typeof raw !== 'string' || Buffer.byteLength(raw) > 512000) throw new Error('公告响应无效。');
+        const reply = JSON.parse(raw);
+        if (!['succeeded', 'needsLogin', 'unsupported', 'failed'].includes(reply?.status)
+          || typeof reply.message !== 'string' || !Array.isArray(reply.items) || reply.items.length > 20
+          || !reply.items.every((item) => item && typeof item.id === 'string' && item.id.length <= 200
+            && typeof item.title === 'string' && item.title.length <= 200
+            && typeof item.content === 'string' && item.content.length <= 12000
+            && (item.publishedAt === null || (typeof item.publishedAt === 'string' && Number.isFinite(Date.parse(item.publishedAt)))))) {
+          throw new Error('公告响应格式无效。');
+        }
+        return reply;
+      })(), new Promise((_resolve, reject) => { timer = setTimeout(() => reject(new Error('公告读取超时。')), 60000); })]);
+    } finally {
+      clearTimeout(timer);
+      if (!window.isDestroyed()) window.destroy();
+    }
   }
 
   async open(providerID, accountID, show = true) {
@@ -325,7 +377,12 @@ class PortalBrowsers {
     await session.fromPartition(`persist:account-${accountID}`).clearCache();
   }
 
-  closeAll() { for (const entry of this.windows.values()) entry.window.destroy(); this.windows.clear(); }
+  closeAll() {
+    for (const entry of this.windows.values()) entry.window.destroy();
+    this.windows.clear();
+    for (const window of this.announcementWindows) if (!window.isDestroyed()) window.destroy();
+    this.announcementWindows.clear();
+  }
 }
 
 function extractFill(source) { return source.slice(source.indexOf('function fillPortalCredentials')); }

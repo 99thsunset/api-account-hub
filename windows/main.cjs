@@ -7,6 +7,7 @@ const path = require('node:path');
 const { pathToFileURL } = require('node:url');
 const { Store, atomicWrite } = require('./lib/store.cjs');
 const { CommunityCatalogLoader } = require('./lib/community-catalog.cjs');
+const { SiteAnnouncements } = require('./lib/announcements.cjs');
 const d = require('./lib/domain.cjs');
 const backup = require('./lib/backup.cjs');
 const { probe } = require('./lib/probe.cjs');
@@ -24,6 +25,8 @@ let communityCatalog;
 let browsers;
 let scheduler;
 let balanceProbeScheduler;
+let announcementScheduler;
+let announcements;
 let updateScheduler;
 let updateStartupCheck;
 let windowsUpdater;
@@ -34,6 +37,7 @@ const operations = new Map();
 
 function state() {
   return { ...store.state(), busy: Object.fromEntries(operations), version: app.getVersion(),
+    ...announcements?.snapshot(),
     launchAtLogin: process.platform === 'win32' && app.getLoginItemSettings().openAtLogin,
     update: windowsUpdater?.snapshot() ?? null,
     platform: process.platform, dataDirectory: app.getPath('userData') };
@@ -65,6 +69,12 @@ async function refreshCommunitySites(silent = false) {
   }
   if (failure && !silent) throw failure;
   return { ...state(), message: !silent && !failure ? '公益站目录已更新。' : undefined };
+}
+
+async function refreshAnnouncements(force = false) {
+  if (quitting || maintenance || windowsUpdater?.snapshot().mandatory) return;
+  await announcements.refresh({ force });
+  return state();
 }
 
 async function operation(id, label, perform) {
@@ -244,6 +254,7 @@ async function action(name, input = {}) {
   }
   if (maintenance) throw new Error('正在恢复资料，请稍后重试。');
   if (name === 'refreshCommunitySites') return refreshCommunitySites();
+  if (name === 'refreshAnnouncements') return refreshAnnouncements(true);
   if (name === 'checkForUpdates') {
     const update = await windowsUpdater.check({ manual: true });
     const messages = {
@@ -264,6 +275,11 @@ async function action(name, input = {}) {
   if (name === 'openWindowsRelease') {
     await shell.openExternal(windowsUpdater.snapshot().releasePage || RELEASE_PAGE);
     return { message: '已打开 Windows 版 GitHub Releases。' };
+  }
+  if (name === 'openVpnSettings') {
+    if (process.platform !== 'win32') throw new Error('当前系统无法打开 Windows VPN 设置。');
+    await shell.openExternal('ms-settings:network-vpn');
+    return { message: '已打开 Windows VPN 设置。请手动断开 VPN，再返回公益站目录重试。' };
   }
   if (name === 'openPortal') { await browsers.open(input.providerID, input.accountID); return { message: '已打开此账号的独立网页登录窗口。' }; }
   if (name === 'probe') return runProbe(input);
@@ -342,6 +358,7 @@ async function action(name, input = {}) {
     const nextIDs = snapshot.providers.flatMap((p) => p.accounts.map((a) => a.id));
     maintenance = true;
     try {
+      announcements.reset();
       browsers.closeAll();
       for (const id of new Set([...previousIDs, ...nextIDs])) await browsers.remove(id);
       store.commit(snapshot, true); changed();
@@ -404,7 +421,7 @@ else {
       windowsUpdater = new WindowsUpdater({
         currentVersion: app.getVersion(),
         installed: app.isPackaged && process.platform === 'win32' && isNsisInstalled(process.execPath),
-        mandatoryUpdates: !testMode,
+        mandatoryUpdates: false,
         autoUpdater,
         fetcher: testMode
           ? async () => ({ ok: true, text: async () => '[]' })
@@ -421,6 +438,11 @@ else {
       browsers = new PortalBrowsers(store, { busy: (id) => operations.has(id), notify,
         trace: testMode ? (message) => console.log('SMOKE_BROWSER', message) : undefined,
         action: (name, input) => action(name, input).then((result) => { if (result.message) notify(result.message); }).catch((e) => notify(e.message, true)) });
+      announcements = new SiteAnnouncements({
+        cachePath: path.join(app.getPath('userData'), 'site-announcements-cache.json'),
+        providers: () => store.data.providers, fetcher: (providerID, accountID) => browsers.fetchAnnouncements(providerID, accountID),
+        onChange: changed
+      });
       createWindow();
       if (testMode) {
         mainWindow.webContents.once('did-finish-load', async () => {
@@ -431,6 +453,12 @@ else {
         });
       } else {
         setTimeout(() => refreshCommunitySites(true), 0).unref();
+        setTimeout(() => refreshAnnouncements().catch(() => notify('公告刷新失败，请在工作台重试。', true)), 0).unref();
+        announcementScheduler = setInterval(() => refreshAnnouncements()
+          .catch(() => notify('公告刷新失败，请在工作台重试。', true)), 60000);
+        announcementScheduler.unref();
+        powerMonitor.on('resume', () => refreshAnnouncements()
+          .catch(() => notify('唤醒后公告刷新失败，请在工作台重试。', true)));
         scheduler = setInterval(() => automaticCheckIns().catch(() => notify('自动签到检查失败，请重启应用后重试。', true)), 60000);
         scheduler.unref();
         powerMonitor.on('resume', () => automaticCheckIns().catch(() => notify('唤醒后签到检查失败，请手动重试。', true)));
@@ -458,6 +486,8 @@ else {
     quitting = true;
     clearInterval(scheduler);
     clearInterval(balanceProbeScheduler);
+    clearInterval(announcementScheduler);
+    announcements?.stop();
     clearInterval(updateScheduler);
     clearTimeout(updateStartupCheck);
     browsers?.closeAll();

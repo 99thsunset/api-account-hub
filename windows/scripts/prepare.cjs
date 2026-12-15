@@ -2,7 +2,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const root = path.resolve(__dirname, '..');
-for (const name of ['PortalCheckIn.js', 'AgentRouterGitHubLogin.js']) {
+for (const name of ['PortalCheckIn.js', 'AgentRouterGitHubLogin.js', 'PortalAnnouncements.js', 'egg-handoff-loading.mp4', 'egg-handoff-loading-poster.jpg', 'egg-loading-credits.txt']) {
   const source = path.join(root, '..', 'Sources', 'APIAccountHub', 'Resources', name);
   const target = path.join(root, 'assets', name);
   fs.copyFileSync(source, target);
@@ -11,4 +11,4 @@ for (const name of ['PortalCheckIn.js', 'AgentRouterGitHubLogin.js']) {
 for (const name of ['icon.png', 'icon.ico']) {
   if (!fs.existsSync(path.join(root, 'assets', name))) throw new Error(`缺少应用图标：${name}`);
 }
-console.log('Windows 资源已准备，签到脚本与 macOS 源文件一致。');
+console.log('Windows 资源已准备，共享脚本、签到视频及封面与 macOS 源文件一致。');

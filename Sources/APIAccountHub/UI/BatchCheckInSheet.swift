@@ -141,6 +141,14 @@ struct BatchCheckInSheet: View {
             }
             .padding(.horizontal, 20)
 
+            if progress.isRunning {
+                EggCheckInLoadingView()
+                    .frame(maxWidth: 340)
+                    .aspectRatio(1.92, contentMode: .fit)
+                    .frame(maxWidth: .infinity)
+                    .padding(.horizontal, 20)
+            }
+
             List(progress.items) { item in
                 HStack(alignment: .top, spacing: 12) {
                     if item.state == .running {

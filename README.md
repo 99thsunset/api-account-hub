@@ -4,9 +4,11 @@
 
 macOS 下载：[v1.2.0 应用包](https://github.com/99thsunset/api-account-hub/releases/download/v1.2.0/APIAccountHub-1.2.0-arm64.zip) · [Windows 安装包](https://github.com/99thsunset/api-account-hub/releases/download/v1.2.0/APIAccountHub-1.2.0-windows-x64-setup.exe) · [Windows 便携 ZIP](https://github.com/99thsunset/api-account-hub/releases/download/v1.2.0/APIAccountHub-1.2.0-windows-x64.zip) · [v1.2.0 统一版本说明](https://github.com/99thsunset/api-account-hub/releases/tag/v1.2.0)。需要 Apple Silicon Mac 与 macOS 14 或更新版本。
 
-Windows 10 / 11 64 位版本位于 [`windows/`](windows/README.md)，使用独立的 Electron 应用，支持多站点、多账号、多 Key、网页登录同步、签到和加密备份迁移。构建便携版使用 `cd windows && npm ci && npm run build:win`，默认产物为 `windows/dist/APIAccountHub-1.2.0-windows-x64.zip`；解压全部文件后运行 `APIAccountHub.exe`。两个平台可通过 `.iapibackup` 加密备份交换资料，网页登录会话需要重新登录。
+v1.2.1 预览版：[macOS arm64](https://github.com/99thsunset/api-account-hub/releases/download/v1.2.1-preview.1/APIAccountHub-1.2.1-arm64.zip) · [Windows 安装包](https://github.com/99thsunset/api-account-hub/releases/download/v1.2.1-preview.1/APIAccountHub-1.2.1-windows-x64-setup.exe) · [Windows 便携 ZIP](https://github.com/99thsunset/api-account-hub/releases/download/v1.2.1-preview.1/APIAccountHub-1.2.1-windows-x64.zip)。这是手动下载的预览版，不会强制安装；稳定版更新通道仍以 v1.2.0 为准。
 
-Windows 下载：[v1.2.0 安装包](https://github.com/99thsunset/api-account-hub/releases/download/v1.2.0/APIAccountHub-1.2.0-windows-x64-setup.exe) · [便携 ZIP](https://github.com/99thsunset/api-account-hub/releases/download/v1.2.0/APIAccountHub-1.2.0-windows-x64.zip)。Windows 安装版启动时、每 12 小时及唤醒后检查更新；发现新版后需安装更新才能继续使用。旧版 Windows 更新器只识别 `windows-v` 标签，因此 v0.1.x 到 v1.2.0 通过 [兼容更新](https://github.com/99thsunset/api-account-hub/releases/tag/windows-v1.2.0)完成首次升级。v1.2.0 及之后使用新版更新器，可直接检查共用 `v` 标签版本。两个平台的正式安装包、macOS appcast 与校验文件位于同一个 GitHub Release。
+Windows 10 / 11 64 位版本位于 [`windows/`](windows/README.md)，使用独立的 Electron 应用，支持多站点、多账号、多 Key、网页登录同步、签到和加密备份迁移。构建便携版使用 `cd windows && npm ci && npm run build:win`，默认产物为 `windows/dist/APIAccountHub-1.2.1-windows-x64.zip`；解压全部文件后运行 `APIAccountHub.exe`。两个平台可通过 `.iapibackup` 加密备份交换资料，网页登录会话需要重新登录。
+
+Windows 下载：[v1.2.0 安装包](https://github.com/99thsunset/api-account-hub/releases/download/v1.2.0/APIAccountHub-1.2.0-windows-x64-setup.exe) · [便携 ZIP](https://github.com/99thsunset/api-account-hub/releases/download/v1.2.0/APIAccountHub-1.2.0-windows-x64.zip)。Windows 安装版启动时、每 12 小时及唤醒后检查更新。本次预览版保持可选更新，旧版更新器保留其原有行为。旧版 Windows 更新器只识别 `windows-v` 标签，因此 v0.1.x 到 v1.2.0 通过 [兼容更新](https://github.com/99thsunset/api-account-hub/releases/tag/windows-v1.2.0)完成首次升级。v1.2.0 及之后使用新版更新器，可直接检查共用 `v` 标签版本。两个平台的正式安装包、macOS appcast 与校验文件位于同一个 GitHub Release。
 
 ## 运行
 
@@ -22,17 +24,17 @@ swift run APIAccountHub
 sh scripts/build-app.sh
 ```
 
-应用包会生成在 `build/API账号聚合.app`。默认版本为 1.2.0（构建号 13），发布构建可设置 `APP_VERSION` 和 `APP_BUILD`；需要指定本机 SDK 时可设置 `MACOS_SDK_PATH`。
+应用包会生成在 `build/API账号聚合.app`。默认版本为 1.2.1（构建号 13），发布构建可设置 `APP_VERSION` 和 `APP_BUILD`；需要指定本机 SDK 时可设置 `MACOS_SDK_PATH`。
 
 ## 在线更新与发布
 
 应用内置 Sparkle 2.10.1，默认每天检查 GitHub Releases 的签名 appcast。也可从应用菜单或 macOS“设置”的“软件更新”中手动检查。下载更新后，Sparkle 会显示发行说明并在用户确认后安装。更新使用独立 Ed25519 密钥签名，并要求签名 appcast、验证下载包和匹配应用 Bundle ID。
 
-v1.1.3 发布时标记为 Sparkle 关键更新，不提供“跳过此版本”，旧版仍可选择稍后安装。此标记不会远程锁定旧版客户端；Windows 的应用功能门禁由独立更新器实现。该发布流程会校验关键更新标记。
+v1.1.3 发布时标记为 Sparkle 关键更新，不提供“跳过此版本”，旧版仍可选择稍后安装。此标记不会远程锁定旧版客户端；Windows 的应用功能门禁由独立更新器实现。本次预览版不添加关键更新标记，也不覆盖稳定版更新源。
 
 早期尚未内置 Sparkle 的版本不能在线更新。首次升级到带更新器的版本需要从 GitHub Releases 手动下载一次，之后即可在线检查和安装新版本。
 
-公开源码和发布仓库位于 https://github.com/99thsunset/api-account-hub。推送符合 `vMAJOR.MINOR.PATCH` 格式的标签会触发 `.github/workflows/release.yml`：macOS 与 Windows 分别运行测试并打包，二者成功后再把两个平台的安装包、便携包、签名 appcast 和校验文件上传到同一个 GitHub Release。版本号来自共同标签，macOS 构建号来自 GitHub Actions 运行序号。发布前同步更新 `windows/package.json` 的版本号。
+公开源码和发布仓库位于 https://github.com/99thsunset/api-account-hub。推送 `vMAJOR.MINOR.PATCH` 或 `vMAJOR.MINOR.PATCH-preview.N` 标签会触发 `.github/workflows/release.yml`：macOS 与 Windows 分别运行测试并打包，二者成功后再把两个平台的安装包、便携包、签名 appcast 和校验文件上传到同一个 GitHub Release。预览标签会创建 GitHub 预发布，不覆盖稳定版 Latest。版本号来自标签中的稳定版本部分，macOS 构建号来自 GitHub Actions 运行序号。
 
 ## 维护公益站目录
 
@@ -49,6 +51,9 @@ Sparkle 私钥保存在该仓库的 Actions Secret `SPARKLE_EDDSA_PRIVATE_KEY` �
 ## 功能
 
 - 默认打开工作台看板，汇总中转站、账号、API Key 与已启用密钥数量，并可直接进入站点详情。
+- 签到期间播放 6 秒三维交接特写，并显示“一代人有一代人的领鸡蛋方式”。完成即停止；开启减少动态效果时使用静态画面。
+- 工作台汇总站点公告：启动时拉取，运行期间每 30 分钟检查刷新，也可手动刷新。支持同源公告接口并复用网页登录会话；失败保留上次成功内容，未适配接口会明确提示。
+- OpenMinds 公益站提供同网络领取限制指引和 VPN 设置入口；第三方 VPN 请在对应客户端中断开后重试。
 - 工作台提供在线公益站目录（星驰 API、AgentRouter、APIfuli、OpenMinds）入口，支持刷新、复制邀请入口或 API 地址，以及一键创建中转站。目录从公开 JSON 更新并在本机缓存，日常增删改目录无需应用发版；地址在目录界面隐藏，复制后粘贴查看。
 - 中转站顶部蓝色区域集中显示 API 地址、官网、复制和账号登录入口。余额及合计四舍五入显示整数，原始余额、汇总计算和导出保留完整精度。
 - 添加、编辑和删除多个中转站，每个中转站维护一个官网地址和一个 API 请求地址。

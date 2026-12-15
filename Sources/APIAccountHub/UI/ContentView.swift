@@ -220,6 +220,7 @@ struct ContentView: View {
             )
         } else if selectedDestination == .workbench {
             WorkbenchDashboardView(
+                store: store,
                 providers: store.providers,
                 onSelectProvider: { selectedDestination = .provider($0) },
                 onOpenCommunitySites: { selectedDestination = .communitySites },
@@ -241,6 +242,7 @@ struct ContentView: View {
             )
         } else {
             WorkbenchDashboardView(
+                store: store,
                 providers: store.providers,
                 onSelectProvider: { selectedDestination = .provider($0) },
                 onOpenCommunitySites: { selectedDestination = .communitySites },

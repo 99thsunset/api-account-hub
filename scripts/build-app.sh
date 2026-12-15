@@ -8,7 +8,7 @@ executable_directory="$contents_directory/MacOS"
 resource_directory="$contents_directory/Resources"
 framework_directory="$contents_directory/Frameworks"
 iconset_directory="$project_root/.build/APIAccountHub.iconset"
-app_version=${APP_VERSION:-1.2.0}
+app_version=${APP_VERSION:-1.2.1}
 app_build=${APP_BUILD:-13}
 
 cd "$project_root"
@@ -27,8 +27,10 @@ esac
 
 if [ -n "${MACOS_SDK_PATH:-}" ]; then
     swift build --sdk "$MACOS_SDK_PATH" -c release --product APIAccountHub --triple arm64-apple-macosx14.0
+    build_directory=$(swift build --sdk "$MACOS_SDK_PATH" --show-bin-path -c release --product APIAccountHub --triple arm64-apple-macosx14.0)
 else
     swift build -c release --product APIAccountHub --triple arm64-apple-macosx14.0
+    build_directory=$(swift build --show-bin-path -c release --product APIAccountHub --triple arm64-apple-macosx14.0)
 fi
 sparkle_framework=$(find "$project_root/.build/artifacts" \
     -type d -path '*/Sparkle.xcframework/macos-arm64_x86_64/Sparkle.framework' -print -quit)
@@ -45,11 +47,25 @@ case "$sparkle_public_key" in
 esac
 
 mkdir -p "$executable_directory"
-cp "$project_root/.build/release/APIAccountHub" "$executable_directory/APIAccountHub"
+cp "$build_directory/APIAccountHub" "$executable_directory/APIAccountHub"
 mkdir -p "$resource_directory" "$framework_directory" "$iconset_directory"
 ditto "$sparkle_framework" "$framework_directory/Sparkle.framework"
-cp "$project_root/Sources/APIAccountHub/Resources/PortalCheckIn.js" "$resource_directory/PortalCheckIn.js"
-cp "$project_root/Sources/APIAccountHub/Resources/AgentRouterGitHubLogin.js" "$resource_directory/AgentRouterGitHubLogin.js"
+resource_bundle="$build_directory/APIAccountHub_APIAccountHub.bundle"
+if [ ! -d "$resource_bundle" ]; then
+    printf 'SwiftPM 构建目录中未找到应用资源包。\n' >&2
+    exit 1
+fi
+ditto "$resource_bundle" "$resource_directory/$(basename "$resource_bundle")"
+for resource in \
+    PortalCheckIn.js \
+    AgentRouterGitHubLogin.js \
+    PortalAnnouncements.js \
+    egg-handoff-loading.mp4 \
+    egg-handoff-loading-poster.jpg \
+    egg-loading-credits.txt; do
+    cp "$project_root/Sources/APIAccountHub/Resources/$resource" "$resource_directory/$resource"
+    cmp "$project_root/Sources/APIAccountHub/Resources/$resource" "$resource_directory/$resource"
+done
 
 icon_source="$iconset_directory/icon_512x512@2x.png"
 swift "$project_root/scripts/generate-app-icon.swift" "$icon_source"

@@ -4,6 +4,51 @@ import XCTest
 
 final class AccountStoreTests: XCTestCase {
     @MainActor
+    func testAnnouncementsRefreshOnStartupAndEveryThirtyMinutesWhileRetainingLastGoodContent() async throws {
+        let suiteName = "APIAccountHubAnnouncementTests-\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))
+        defaults.removePersistentDomain(forName: suiteName)
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+
+        let account = ProviderAccount(name: "测试账号")
+        let provider = RelayProvider(
+            name: "测试站点",
+            baseURL: "https://api.example.com/v1",
+            websiteURL: "https://portal.example.com",
+            accounts: [account]
+        )
+        let service = TestPortalAnnouncementFetcher(replies: [
+            PortalAnnouncementReply(
+                status: .succeeded,
+                items: [SiteAnnouncement(id: "notice-1", title: "维护通知", content: "今晚维护", publishedAt: nil)],
+                message: ""
+            ),
+            PortalAnnouncementReply(status: .failed, items: [], message: "网络不可用")
+        ])
+        let store = AccountStore(
+            metadataStore: MemoryMetadataStore(providers: [provider]),
+            secretVault: MemorySecretVault(),
+            announcementService: service,
+            announcementCache: SiteAnnouncementCache(defaults: defaults)
+        )
+        let now = Date.now
+
+        await store.refreshAnnouncementsIfDue(now: now)
+
+        XCTAssertEqual(service.calls, 1)
+        XCTAssertEqual(store.visibleAnnouncementFeeds.first?.items.first?.title, "维护通知")
+        await store.refreshAnnouncementsIfDue(now: now.addingTimeInterval(29 * 60))
+        XCTAssertEqual(service.calls, 1)
+
+        await store.refreshAnnouncementsIfDue(now: now.addingTimeInterval(31 * 60))
+
+        XCTAssertEqual(service.calls, 2)
+        XCTAssertEqual(store.visibleAnnouncementFeeds.first?.status, .failed)
+        XCTAssertEqual(store.visibleAnnouncementFeeds.first?.items.first?.content, "今晚维护")
+        XCTAssertEqual(SiteAnnouncementCache(defaults: defaults).load(for: [provider]).first?.items.first?.id, "notice-1")
+    }
+
+    @MainActor
     private func makeCommunitySiteCatalogService() -> CommunitySiteCatalogService {
         let suiteName = "APIAccountHubTests-\(UUID().uuidString)"
         let defaults = UserDefaults(suiteName: suiteName)!
@@ -700,6 +745,23 @@ private final class TestPortalSessionRemover: PortalSessionRemoving {
     func remove(accountID: UUID, completion: @escaping (String?) -> Void) {
         removedAccountIDs.append(accountID)
         completion(nil)
+    }
+}
+
+@MainActor
+private final class TestPortalAnnouncementFetcher: PortalAnnouncementFetching {
+    private var replies: [PortalAnnouncementReply]
+    private(set) var calls = 0
+
+    init(replies: [PortalAnnouncementReply]) {
+        self.replies = replies
+    }
+
+    func fetch(websiteURL: String, accountID: UUID?) async throws -> PortalAnnouncementReply {
+        calls += 1
+        return replies.isEmpty
+            ? PortalAnnouncementReply(status: .failed, items: [], message: "无更多测试结果")
+            : replies.removeFirst()
     }
 }
 

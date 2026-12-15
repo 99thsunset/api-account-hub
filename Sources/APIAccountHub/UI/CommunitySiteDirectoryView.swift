@@ -10,6 +10,7 @@ struct CommunitySiteDirectoryView: View {
     let onCreateProvider: (CommunitySite) -> Void
 
     @State private var copiedAddressTitle: String?
+    @State private var showsNetworkSettingsError = false
 
     var body: some View {
         ScrollView {
@@ -75,6 +76,11 @@ struct CommunitySiteDirectoryView: View {
             .frame(maxWidth: .infinity, alignment: .top)
         }
         .background(HubTheme.canvas)
+        .alert("无法打开网络设置", isPresented: $showsNetworkSettingsError) {
+            Button("好", role: .cancel) {}
+        } message: {
+            Text("请在系统设置或 VPN 客户端中手动断开 VPN。")
+        }
     }
 
     private func siteCard(_ site: CommunitySite) -> some View {
@@ -111,6 +117,20 @@ struct CommunitySiteDirectoryView: View {
 
             addressRow(title: "邀请链接", value: site.invitationURL)
             addressRow(title: "API 调用地址", value: site.apiBaseURL)
+
+            if isOpenMinds(site) {
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("遇到“同一网络今天领取的账号太多”提示时，可断开 VPN 后重试；第三方 VPN 请在对应客户端中关闭。")
+                        .modifier(HubTheme.scaledFont(size: 11))
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Button(action: openVPNSettings) {
+                        Label("打开 VPN 设置", systemImage: "network")
+                    }
+                    .buttonStyle(.bordered)
+                    .controlSize(.small)
+                }
+            }
         }
         .padding(13)
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -144,6 +164,19 @@ struct CommunitySiteDirectoryView: View {
             .controlSize(.small)
             .foregroundStyle(HubTheme.accent)
             .help("复制后粘贴即可查看")
+        }
+    }
+
+    private func isOpenMinds(_ site: CommunitySite) -> Bool {
+        guard let host = URLComponents(string: site.invitationURL)?.host?.lowercased() else { return false }
+        return host == "openminds.one" || host.hasSuffix(".openminds.one")
+    }
+
+    private func openVPNSettings() {
+        guard let url = URL(string: "x-apple.systempreferences:com.apple.Network-Settings.extension"),
+              NSWorkspace.shared.open(url) else {
+            showsNetworkSettingsError = true
+            return
         }
     }
 }

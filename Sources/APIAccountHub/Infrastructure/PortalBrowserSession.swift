@@ -24,10 +24,10 @@ final class PortalBrowserSession: NSObject, WKNavigationDelegate, WKUIDelegate {
     private var timeout: Task<Void, Never>?
     var allowGitHubOAuth = false
 
-    init(accountID: UUID, origin: String, script: String) {
+    init(accountID: UUID?, origin: String, script: String) {
         self.origin = origin
         let configuration = WKWebViewConfiguration()
-        configuration.websiteDataStore = WKWebsiteDataStore(forIdentifier: accountID)
+        configuration.websiteDataStore = accountID.map { WKWebsiteDataStore(forIdentifier: $0) } ?? .nonPersistent()
         configuration.userContentController.addUserScript(WKUserScript(
             source: script,
             injectionTime: .atDocumentStart,

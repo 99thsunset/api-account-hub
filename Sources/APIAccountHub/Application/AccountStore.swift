@@ -9,6 +9,9 @@ final class AccountStore: ObservableObject {
     @Published private(set) var communitySitesUpdatedAt: Date?
     @Published private(set) var isRefreshingCommunitySites = false
     @Published private(set) var communitySiteCatalogStatus: String?
+    @Published private(set) var announcementFeeds: [SiteAnnouncementFeed] = []
+    @Published private(set) var isRefreshingAnnouncements = false
+    @Published private(set) var announcementCacheError: String?
     @Published private(set) var balanceProbeSettings = BalanceProbeSettings()
     @Published private(set) var probingBalanceAccountIDs: Set<UUID> = []
     @Published private(set) var connectionStates: [UUID: ConnectionState] = [:]
@@ -29,6 +32,11 @@ final class AccountStore: ObservableObject {
     private let balanceProbeService: any PortalBalanceProbing
     private let portalSessionRemover: any PortalSessionRemoving
     private let communitySiteCatalogService: CommunitySiteCatalogService
+    private let announcementService: any PortalAnnouncementFetching
+    private let announcementCache: SiteAnnouncementCache
+    private var automaticAnnouncementTask: Task<Void, Never>?
+    private var announcementRunID: UUID?
+    private var lastAnnouncementAttemptAt: Date?
     private var checkInTasks: [UUID: Task<AccountCheckInResult, Error>] = [:]
     private var automaticCheckInTask: Task<Void, Never>?
     private var automaticBalanceProbeTask: Task<Void, Never>?
@@ -57,7 +65,9 @@ final class AccountStore: ObservableObject {
         checkInService: (any PortalCheckInPerforming)? = nil,
         balanceProbeService: (any PortalBalanceProbing)? = nil,
         portalSessionRemover: (any PortalSessionRemoving)? = nil,
-        communitySiteCatalogService: CommunitySiteCatalogService? = nil
+        communitySiteCatalogService: CommunitySiteCatalogService? = nil,
+        announcementService: (any PortalAnnouncementFetching)? = nil,
+        announcementCache: SiteAnnouncementCache? = nil
     ) {
         self.metadataStore = metadataStore
         self.secretVault = secretVault
@@ -65,12 +75,18 @@ final class AccountStore: ObservableObject {
         self.balanceProbeService = balanceProbeService ?? PortalBalanceProbeService()
         self.portalSessionRemover = portalSessionRemover ?? WebKitPortalSessionRemover()
         self.communitySiteCatalogService = communitySiteCatalogService ?? CommunitySiteCatalogService()
+        self.announcementService = announcementService ?? PortalAnnouncementService()
+        self.announcementCache = announcementCache ?? SiteAnnouncementCache()
         reload()
     }
 
     func reload() {
         loadCachedCommunitySites()
         dataGeneration = UUID()
+        announcementRunID = nil
+        isRefreshingAnnouncements = false
+        lastAnnouncementAttemptAt = nil
+        announcementCacheError = nil
         batchCheckInTask?.cancel()
         batchCheckInTask = nil
         batchCheckInProgress = nil
@@ -106,6 +122,96 @@ final class AccountStore: ObservableObject {
             githubTOTPAvailability = [:]
             startupError = "无法读取本地账号数据。\(error.localizedDescription)"
         }
+        announcementFeeds = announcementCache.load(for: providers)
+    }
+
+    var visibleAnnouncementFeeds: [SiteAnnouncementFeed] {
+        announcementFeeds.filter { feed in providers.contains { feed.belongs(to: $0) } }
+    }
+
+    func startAutomaticAnnouncements() {
+        guard automaticAnnouncementTask == nil else { return }
+        automaticAnnouncementTask = Task { [weak self] in
+            while !Task.isCancelled {
+                await self?.refreshAnnouncementsIfDue()
+                do { try await Task.sleep(for: .seconds(60)) } catch { return }
+            }
+        }
+    }
+
+    func refreshAnnouncementsIfDue(now: Date = .now) async {
+        let hasNewSite = providers.contains { provider in
+            provider.websiteURL != nil && !visibleAnnouncementFeeds.contains { $0.providerID == provider.id }
+        }
+        let intervalElapsed = lastAnnouncementAttemptAt.map { now.timeIntervalSince($0) >= 30 * 60 } ?? true
+        guard hasNewSite || intervalElapsed else { return }
+        await refreshAnnouncements()
+    }
+
+    func refreshAnnouncements() async {
+        guard startupError == nil, !isRefreshingAnnouncements else { return }
+        let runID = UUID()
+        let generation = dataGeneration
+        let candidates = providers.filter { $0.websiteURL != nil }
+        announcementRunID = runID
+        isRefreshingAnnouncements = true
+        lastAnnouncementAttemptAt = .now
+        announcementCacheError = nil
+        announcementFeeds = visibleAnnouncementFeeds
+        defer {
+            if announcementRunID == runID {
+                isRefreshingAnnouncements = false
+                announcementRunID = nil
+            }
+        }
+
+        for provider in candidates {
+            guard !Task.isCancelled, dataGeneration == generation, announcementRunID == runID,
+                  let websiteURL = provider.websiteURL else { return }
+            var accounts: [UUID?] = provider.accounts.map { $0.id }
+            if let cachedAccountID = announcementFeeds.first(where: { $0.providerID == provider.id })?.accountID,
+               let index = accounts.firstIndex(where: { $0 == cachedAccountID }) {
+                accounts.insert(accounts.remove(at: index), at: 0)
+            }
+            if accounts.isEmpty { accounts = [nil] }
+            var reply = PortalAnnouncementReply(status: .failed, items: [], message: "公告读取失败，请稍后刷新。")
+            var sourceAccountID: UUID?
+            for accountID in accounts {
+                sourceAccountID = accountID
+                do {
+                    reply = try await announcementService.fetch(websiteURL: websiteURL, accountID: accountID)
+                } catch is CancellationError {
+                    return
+                } catch {
+                    reply = PortalAnnouncementReply(
+                        status: .failed, items: [], message: "公告读取失败，请检查网络或在账号网页登录后刷新。"
+                    )
+                }
+                guard !Task.isCancelled, dataGeneration == generation, announcementRunID == runID else { return }
+                if reply.status != .needsLogin { break }
+            }
+            guard let current = providers.first(where: { $0.id == provider.id }),
+                  current.websiteURL == websiteURL,
+                  sourceAccountID == nil || current.accounts.contains(where: { $0.id == sourceAccountID }) else { continue }
+            var feed = announcementFeeds.first { $0.belongs(to: current) } ?? SiteAnnouncementFeed(
+                providerID: provider.id, websiteURL: websiteURL, accountID: sourceAccountID,
+                items: [], fetchedAt: nil, attemptedAt: .now, status: reply.status, message: reply.message
+            )
+            feed.attemptedAt = .now
+            feed.status = reply.status
+            feed.message = reply.message
+            if reply.status == .succeeded {
+                feed.items = reply.items
+                feed.fetchedAt = .now
+                feed.accountID = sourceAccountID
+            }
+            announcementFeeds.removeAll { $0.providerID == provider.id }
+            announcementFeeds.append(feed)
+        }
+        guard !Task.isCancelled, dataGeneration == generation, announcementRunID == runID else { return }
+        announcementFeeds = visibleAnnouncementFeeds
+        do { try announcementCache.save(announcementFeeds) }
+        catch { announcementCacheError = error.localizedDescription }
     }
 
     func refreshCommunitySites() async {
@@ -364,6 +470,10 @@ final class AccountStore: ObservableObject {
         try metadataStore.prepareRestore(restoreState)
 
         dataGeneration = UUID()
+        announcementRunID = nil
+        isRefreshingAnnouncements = false
+        lastAnnouncementAttemptAt = nil
+        announcementFeeds = []
         batchCheckInTask?.cancel()
         batchCheckInTask = nil
         batchCheckInProgress = nil
@@ -419,6 +529,8 @@ final class AccountStore: ObservableObject {
         checkInErrorDates = [:]
         pendingAgentRouterOAuthAccountIDs = []
         providers = snapshot.providers
+        do { try announcementCache.save([]) }
+        catch { announcementCacheError = error.localizedDescription }
         balanceProbeSettings = snapshot.balanceProbeSettings
         refreshLoginPasswordAvailability()
         for accountID in previousAccountIDs.union(restoredAccountIDs) {

@@ -9,6 +9,10 @@
   <script src="app.js" defer></script>
 </head>
 <body>
+  <aside class="egg-loading egg-loading--floating" id="eggCheckInLoading" hidden role="status" aria-live="polite">
+    <video muted loop playsinline preload="metadata" poster="../assets/egg-handoff-loading-poster.jpg"><source src="../assets/egg-handoff-loading.mp4" type="video/mp4"></video>
+    <div><strong>一代人有一代人的领鸡蛋方式</strong><span>正在交接鸡蛋…</span></div>
+  </aside>
   <aside class="sidebar" aria-label="主导航">
     <div class="brand"><img src="../assets/icon.png" alt="" width="42" height="42"><div><strong>API 账号聚合</strong><span>你的本地 API 工作台</span></div></div>
     <button class="nav-item" data-action="dashboard" id="dashboardNav"><svg aria-hidden="true"><use href="#i-grid"></use></svg>工作台</button>

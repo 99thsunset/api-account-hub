@@ -2,6 +2,7 @@ import AppKit
 import SwiftUI
 
 struct WorkbenchDashboardView: View {
+    @ObservedObject var store: AccountStore
     let providers: [RelayProvider]
     let onSelectProvider: (UUID) -> Void
     let onOpenCommunitySites: () -> Void
@@ -20,6 +21,7 @@ struct WorkbenchDashboardView: View {
                 header
                 summaryRibbon
                 providersSection
+                SiteAnnouncementsView(store: store, onSelectProvider: onSelectProvider)
                 modelsSection
             }
             .padding(.horizontal, 24)
