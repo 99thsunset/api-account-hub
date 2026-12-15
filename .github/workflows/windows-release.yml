@@ -73,9 +73,9 @@ jobs:
             }
             gh release upload $tag @assets --repo $env:GITHUB_REPOSITORY --clobber
             if ($LASTEXITCODE -ne 0) { throw "Could not resume draft release $tag" }
-            gh release edit $tag --repo $env:GITHUB_REPOSITORY --draft=false --latest=false --title "API 账号聚合 Windows x64 $version" --notes-file release-notes.md
+            gh release edit $tag --repo $env:GITHUB_REPOSITORY --draft=false --latest=false --title "API 账号聚合 Windows 兼容更新 $version" --notes-file release-notes.md
           } else {
-            gh release create $tag @assets --repo $env:GITHUB_REPOSITORY --verify-tag --title "API 账号聚合 Windows x64 $version" --notes-file release-notes.md --latest=false
+            gh release create $tag @assets --repo $env:GITHUB_REPOSITORY --verify-tag --title "API 账号聚合 Windows 兼容更新 $version" --notes-file release-notes.md --latest=false
           }
       - name: Verify release assets and macOS Latest
         shell: pwsh

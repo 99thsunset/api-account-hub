@@ -6,7 +6,7 @@
 
 解压 `APIAccountHub-1.2.0-windows-x64.zip` 到固定目录，然后运行 `APIAccountHub.exe`。请保留同一目录内的全部运行时文件，不能单独复制 EXE。便携版会在启动后及每 12 小时检查更新；发现新版本时会锁定主界面并打开对应 Release，需退出应用、替换整个文件夹后重新启动。
 
-也可从 [v1.2.0 统一 Release](https://github.com/99thsunset/api-account-hub/releases/tag/v1.2.0) 下载 `APIAccountHub-1.2.0-windows-x64-setup.exe`，安装到当前 Windows 用户目录。同一 Release 也包含 macOS arm64 应用和 Sparkle appcast。安装版会在启动时、每 12 小时及电脑唤醒后检查更新。发现新版本后应用进入强制更新页，期间不能使用账号与资料功能；用户可下载更新并重启安装。检查或下载失败时会保留重试和 Release 页面入口。首次检查 GitHub 失败则允许继续使用。
+也可从 [v1.2.0 统一 Release](https://github.com/99thsunset/api-account-hub/releases/tag/v1.2.0) 下载 `APIAccountHub-1.2.0-windows-x64-setup.exe`，安装到当前 Windows 用户目录。同一 Release 也包含 macOS arm64 应用和 Sparkle appcast。仍在运行 v0.1.x 的客户端可通过 [Windows v1.2.0 兼容更新](https://github.com/99thsunset/api-account-hub/releases/tag/windows-v1.2.0)自动升级；安装后，新版更新器会直接发现后续共用 `v` 标签版本。安装版会在启动时、每 12 小时及电脑唤醒后检查更新。发现新版本后应用进入强制更新页，期间不能使用账号与资料功能；用户可下载更新并重启安装。检查或下载失败时会保留重试和 Release 页面入口。首次检查 GitHub 失败则允许继续使用。
 
 v0.1.1 及更早版本未包含强制更新门禁，因此不能通过服务端远程锁定这些旧客户端；首次升级到 v0.1.2 仍须在旧版更新提示中完成安装。安装 v0.1.2 后，后续被发现的新版会强制完成更新才能继续使用。便携版始终需要用户手动下载 ZIP 并替换整个应用目录。
 
@@ -76,7 +76,7 @@ npm run build:win
 npm run build:installer
 ```
 
-推送 `vMAJOR.MINOR.PATCH` 标签会触发 `.github/workflows/release.yml`。Windows 与 macOS 分别完成语法、行为和桌面构建检查后，工作流把两个平台的包、`latest.yml`、差分 blockmap、SHA-256 校验文件及 macOS Sparkle appcast 一起上传到同一个 Release。Windows 自动更新接受共用的 `v` 标签，也继续兼容旧版 `windows-v` Release。
+推送 `vMAJOR.MINOR.PATCH` 标签会触发 `.github/workflows/release.yml`。Windows 与 macOS 分别完成语法、行为和桌面构建检查后，工作流把两个平台的包、`latest.yml`、差分 blockmap、SHA-256 校验文件及 macOS Sparkle appcast 一起上传到同一个 Release。当前 Windows v0.1.x 的旧更新器只识别 `windows-v` 标签，所以 v1.2.0 另提供一个仅供首次升级的兼容 Release；v1.2.0 及更新版本的客户端直接识别共用 `v` 标签。
 
 资源准备脚本会从 `Sources/APIAccountHub/Resources` 复制签到脚本并核对字节一致性。修改共享脚本后，重新执行 `npm start` 或构建即可更新副本。
 

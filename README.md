@@ -6,7 +6,7 @@ macOS 下载：[v1.2.0 应用包](https://github.com/99thsunset/api-account-hub/
 
 Windows 10 / 11 64 位版本位于 [`windows/`](windows/README.md)，使用独立的 Electron 应用，支持多站点、多账号、多 Key、网页登录同步、签到和加密备份迁移。构建便携版使用 `cd windows && npm ci && npm run build:win`，默认产物为 `windows/dist/APIAccountHub-1.2.0-windows-x64.zip`；解压全部文件后运行 `APIAccountHub.exe`。两个平台可通过 `.iapibackup` 加密备份交换资料，网页登录会话需要重新登录。
 
-Windows 下载：[v1.2.0 安装包](https://github.com/99thsunset/api-account-hub/releases/download/v1.2.0/APIAccountHub-1.2.0-windows-x64-setup.exe) · [便携 ZIP](https://github.com/99thsunset/api-account-hub/releases/download/v1.2.0/APIAccountHub-1.2.0-windows-x64.zip)。Windows 安装版启动时、每 12 小时及唤醒后检查更新；发现新版后需安装更新才能继续使用。旧 `windows-v` 版本仍可更新到共用的 `v` 标签版本。两个平台的安装包、macOS appcast 与校验文件现在都发布在同一个 GitHub Release。
+Windows 下载：[v1.2.0 安装包](https://github.com/99thsunset/api-account-hub/releases/download/v1.2.0/APIAccountHub-1.2.0-windows-x64-setup.exe) · [便携 ZIP](https://github.com/99thsunset/api-account-hub/releases/download/v1.2.0/APIAccountHub-1.2.0-windows-x64.zip)。Windows 安装版启动时、每 12 小时及唤醒后检查更新；发现新版后需安装更新才能继续使用。旧版 Windows 更新器只识别 `windows-v` 标签，因此 v0.1.x 到 v1.2.0 通过 [兼容更新](https://github.com/99thsunset/api-account-hub/releases/tag/windows-v1.2.0)完成首次升级。v1.2.0 及之后使用新版更新器，可直接检查共用 `v` 标签版本。两个平台的正式安装包、macOS appcast 与校验文件位于同一个 GitHub Release。
 
 ## 运行
 
