@@ -81,7 +81,9 @@ private final class EggCheckInPlayerView: AVPlayerView {
       object: window,
       queue: .main
     ) { [weak self] _ in
-      self?.synchronizePlaybackVisibility()
+      Task { @MainActor in
+        self?.synchronizePlaybackVisibility()
+      }
     }
     visibilityObservers = [
       NotificationCenter.default.addObserver(
@@ -89,14 +91,18 @@ private final class EggCheckInPlayerView: AVPlayerView {
         object: NSApp,
         queue: .main
       ) { [weak self] _ in
-        self?.synchronizePlaybackVisibility()
+        Task { @MainActor in
+          self?.synchronizePlaybackVisibility()
+        }
       },
       NotificationCenter.default.addObserver(
         forName: NSApplication.didBecomeActiveNotification,
         object: NSApp,
         queue: .main
       ) { [weak self] _ in
-        self?.synchronizePlaybackVisibility()
+        Task { @MainActor in
+          self?.synchronizePlaybackVisibility()
+        }
       },
     ]
     synchronizePlaybackVisibility()

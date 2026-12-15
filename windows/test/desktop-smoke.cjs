@@ -10,7 +10,17 @@ const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 module.exports = async function desktopSmoke({ mainWindow, browsers, store, action }) {
   const directory = path.join(os.tmpdir(), `api-account-hub-windows-smoke-${process.pid}`);
   fs.mkdirSync(directory, { recursive: true });
-  const evaluate = (source) => mainWindow.webContents.executeJavaScript(source, true);
+  let phase = 'startup';
+  const step = (name) => { phase = name; console.log('SMOKE_STEP', name); };
+  const evaluate = async (source) => {
+    let timeout;
+    try {
+      return await Promise.race([mainWindow.webContents.executeJavaScript(source, true),
+        new Promise((_resolve, reject) => {
+          timeout = setTimeout(() => reject(new Error(`Renderer evaluation timed out during ${phase}`)), 20000);
+        })]);
+    } finally { clearTimeout(timeout); }
+  };
   const bridge = (name, input = {}) => evaluate(`window.hub.invoke(${JSON.stringify(name)},${JSON.stringify(input)})`);
   const settle = async () => {
     await evaluate('new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))');
@@ -32,6 +42,7 @@ module.exports = async function desktopSmoke({ mainWindow, browsers, store, acti
   const updateState = await bridge('checkForUpdates');
   assert.equal(updateState.phase, 'current');
   assert.equal(updateState.installed, false);
+  step('six-second video playback');
   const currentState = await bridge('getState');
   mainWindow.show();
   await settle();
@@ -58,6 +69,7 @@ module.exports = async function desktopSmoke({ mainWindow, browsers, store, acti
   mainWindow.webContents.send('hub:state', currentState);
   await settle();
   assert.equal(await evaluate("document.querySelector('#eggCheckInLoading').hidden && document.querySelector('#eggCheckInLoading video').paused"), true);
+  step('optional and mandatory update rendering');
   mainWindow.hide();
   mainWindow.webContents.send('hub:state', { ...currentState, update: {
     phase: 'available', currentVersion: '0.1.0', availableVersion: '0.2.0', installed: false
@@ -112,6 +124,7 @@ module.exports = async function desktopSmoke({ mainWindow, browsers, store, acti
   await new Promise((resolve, reject) => { server.once('error', reject); server.listen(0, '127.0.0.1', resolve); });
   const origin = `http://127.0.0.1:${server.address().port}`;
   try {
+    step('portal autofill and account isolation');
     await bridge('saveProvider', { name: '合成测试站点', websiteURL: `${origin}/portal`, baseURL: `${origin}/v1` });
     const p = store.data.providers[0];
     await bridge('saveAccount', { providerID: p.id, name: '开发测试账号', loginUsername: 'synthetic-user', loginPassword: 'synthetic-login-password',
@@ -135,22 +148,26 @@ module.exports = async function desktopSmoke({ mainWindow, browsers, store, acti
     assert.equal((await second.window.webContents.session.cookies.get({ url: origin, name: 'synthetic-cookie' })).length, 0);
     const forbiddenIPC = await first.window.webContents.executeJavaScript("typeof window.hub === 'undefined'");
     assert.equal(forbiddenIPC, true);
+    step('authenticated portal sync');
     await action('sync', ids);
     assert.ok(authenticatedReads >= 1);
     assert.equal(store.data.providers[0].accounts[0].keys.length, 2);
     assert.equal(store.data.providers[0].accounts[0].balance, '12.5');
     assert.deepEqual(store.data.providers[0].accounts[0].syncedModels, ['example-model-a', 'example-model-b']);
     const lastSyncedAt = store.data.providers[0].accounts[0].lastSyncedAt;
+    step('read-only balance probe');
     const balanceProbe = await action('probeBalance', ids);
     assert.equal(balanceProbe.balance.value, '12.5');
     assert.equal(store.data.providers[0].accounts[0].balanceProbeRecord.status, 'succeeded');
     assert.equal(store.data.providers[0].accounts[0].lastSyncedAt, lastSyncedAt);
+    step('single check-in submission');
     const checkIn = await action('checkIn', ids);
     assert.equal(checkIn.status, 'succeeded');
     const repeated = await action('checkIn', ids);
     assert.equal(repeated.status, 'alreadyCompleted');
     assert.equal(submissions, 1);
 
+    step('workbench and announcement rendering');
     for (let index = 1; index <= 3; index++) {
       await bridge('saveProvider', {
         name: `布局测试站点 ${index}`,
@@ -180,12 +197,14 @@ module.exports = async function desktopSmoke({ mainWindow, browsers, store, acti
     mainWindow.webContents.send('hub:state', announcementState);
     await settle();
     await capture('workbench.png');
+    step('batch balance probes');
     await evaluate("document.querySelector('#main [data-action=probeAllBalances]').click()");
     for (let i = 0; i < 200; i++) {
       if (await evaluate("document.querySelector('#toast').innerText.includes('余额探测完成')")) break;
       await delay(100);
     }
     assert.equal(await evaluate("document.querySelector('#toast').innerText.includes('余额探测完成：3 个成功，0 个失败')"), true);
+    step('provider layout and key form');
     await evaluate(`document.querySelector('[data-action="provider"][data-provider="${p.id}"]').click()`);
     await settle();
     assert.equal(await evaluate("!!document.querySelector('.provider-banner .provider-info') && document.querySelector('.provider-banner').getBoundingClientRect().bottom <= document.querySelector('.provider-stats').getBoundingClientRect().top"), true);
@@ -215,6 +234,7 @@ module.exports = async function desktopSmoke({ mainWindow, browsers, store, acti
     assert.ok(formKey);
     await bridge('deleteKey', { ...ids, keyID: formKey.id });
     assert.equal(store.secret(formKey.id), undefined);
+    step('batch check-in validation');
     await evaluate("document.querySelector('[data-action=batchCheckIn]').click();document.querySelectorAll('[name=batchAccount]').forEach(v=>v.checked=false);document.querySelector('#editorForm').requestSubmit()");
     await settle();
     assert.equal(await evaluate("document.querySelector('#dialogError').innerText.includes('至少选择') && !document.querySelector('#dialogSubmit').disabled"), true);
@@ -228,6 +248,7 @@ module.exports = async function desktopSmoke({ mainWindow, browsers, store, acti
     await capture('workbench-compact.png');
     mainWindow.setContentSize(1280, 850);
     await settle();
+    step('community directory and VPN guidance');
     await evaluate("document.querySelector('[data-action=communitySites]').click()");
     await settle();
     assert.equal(await evaluate("document.querySelector('main h1').innerText === '公益站目录'"), true);
