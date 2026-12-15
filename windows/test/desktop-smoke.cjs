@@ -26,7 +26,17 @@ module.exports = async function desktopSmoke({ mainWindow, browsers, store, acti
     await evaluate('new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))');
     await delay(150);
   };
-  const capture = async (name) => { await settle(); fs.writeFileSync(path.join(directory, name), (await mainWindow.webContents.capturePage()).toPNG()); };
+  const capture = async (name) => {
+    await settle();
+    let timeout;
+    try {
+      const image = await Promise.race([mainWindow.webContents.capturePage(),
+        new Promise((_resolve, reject) => {
+          timeout = setTimeout(() => reject(new Error(`Screenshot ${name} timed out during ${phase}`)), 10000);
+        })]);
+      fs.writeFileSync(path.join(directory, name), image.toPNG());
+    } finally { clearTimeout(timeout); }
+  };
   for (let i = 0; i < 50; i++) {
     if (await evaluate("document.querySelector('#main [data-action=addProvider]')")) break;
     await delay(50);
@@ -70,7 +80,6 @@ module.exports = async function desktopSmoke({ mainWindow, browsers, store, acti
   await settle();
   assert.equal(await evaluate("document.querySelector('#eggCheckInLoading').hidden && document.querySelector('#eggCheckInLoading video').paused"), true);
   step('optional and mandatory update rendering');
-  mainWindow.hide();
   mainWindow.webContents.send('hub:state', { ...currentState, update: {
     phase: 'available', currentVersion: '0.1.0', availableVersion: '0.2.0', installed: false
   } });
