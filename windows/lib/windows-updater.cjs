@@ -31,7 +31,7 @@ function compareVersions(left, right) {
 
 function releaseVersion(release) {
   if (typeof release?.tag_name !== 'string') return null;
-  const match = /^windows-v((?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*))$/.exec(release.tag_name);
+  const match = /^(?:v|windows-v)((?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*))$/.exec(release.tag_name);
   return match && versionParts(match[1]) ? match[1] : null;
 }
 
@@ -43,8 +43,7 @@ function hasAsset(release, name) {
 }
 
 function releasePageURL(tag) {
-  if (typeof tag !== 'string' || !/^windows-v(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)$/.test(tag)
-    || !versionParts(tag.slice('windows-v'.length))) {
+  if (!releaseVersion({ tag_name: tag })) {
     throw new Error('Windows Release 标签无效。');
   }
   return `https://github.com/${OWNER}/${REPOSITORY}/releases/tag/${tag}`;
@@ -65,8 +64,7 @@ function selectWindowsRelease(releases, currentVersion) {
 }
 
 function updateFeedURL(tag) {
-  if (typeof tag !== 'string' || !/^windows-v(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)$/.test(tag)
-    || !versionParts(tag.slice('windows-v'.length))) {
+  if (!releaseVersion({ tag_name: tag })) {
     throw new Error('Windows Release 标签无效。');
   }
   return `https://github.com/${OWNER}/${REPOSITORY}/releases/download/${tag}/`;

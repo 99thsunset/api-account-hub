@@ -13,7 +13,7 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  release:
+  build-macos:
     runs-on: macos-15
     steps:
       - name: Check out tagged source
@@ -33,25 +33,28 @@ jobs:
           APP_BUILD: ${{ github.run_number }}
         run: |
           set -euo pipefail
-          if [[ "$APP_VERSION" =~ ^v([0-9]+\.[0-9]+\.[0-9]+)(-retry\.[1-9][0-9]*)?$ ]]; then
+          if [[ "$APP_VERSION" =~ ^v([0-9]+\.[0-9]+\.[0-9]+)$ ]]; then
             version="${BASH_REMATCH[1]}"
           else
-            printf 'Tag must use vMAJOR.MINOR.PATCH or vMAJOR.MINOR.PATCH-retry.N, received %s\n' "$APP_VERSION" >&2
+            printf 'Tag must use vMAJOR.MINOR.PATCH, received %s\n' "$APP_VERSION" >&2
             exit 1
           fi
           APP_VERSION="$version" APP_BUILD="$((APP_BUILD + 1))" sh scripts/build-app.sh
 
-      - name: Package the app and prepare Sparkle tools
+      - name: Package macOS app and prepare Sparkle tools
         env:
           GH_TOKEN: ${{ github.token }}
+          APP_VERSION: ${{ github.ref_name }}
+          APP_BUILD: ${{ github.run_number }}
         run: |
           set -euo pipefail
-          if [[ "$GITHUB_REF_NAME" =~ ^v([0-9]+\.[0-9]+\.[0-9]+)(-retry\.[1-9][0-9]*)?$ ]]; then
+          if [[ "$APP_VERSION" =~ ^v([0-9]+\.[0-9]+\.[0-9]+)$ ]]; then
             version="${BASH_REMATCH[1]}"
           else
-            printf 'Tag must use vMAJOR.MINOR.PATCH or vMAJOR.MINOR.PATCH-retry.N, received %s\n' "$GITHUB_REF_NAME" >&2
+            printf 'Tag must use vMAJOR.MINOR.PATCH, received %s\n' "$APP_VERSION" >&2
             exit 1
           fi
+          build="$((APP_BUILD + 1))"
           archive_name="APIAccountHub-${version}-arm64.zip"
           release_directory="$RUNNER_TEMP/release"
           sparkle_archive="$RUNNER_TEMP/Sparkle-2.10.1.tar.xz"
@@ -79,24 +82,16 @@ jobs:
           fi
 
           release_url="https://github.com/$GITHUB_REPOSITORY/releases/download/$GITHUB_REF_NAME/"
-          set -- --ed-key-file - --maximum-deltas 0
-          if [ "$version" = "1.1.3" ]; then
-            set -- "$@" --critical-update-version ""
-          fi
           printf '%s' "$SPARKLE_EDDSA_PRIVATE_KEY" |
-            "$RUNNER_TEMP/sparkle-tools/bin/generate_appcast" "$@" \
+            "$RUNNER_TEMP/sparkle-tools/bin/generate_appcast" \
+              --ed-key-file - --maximum-deltas 0 \
               --download-url-prefix "$release_url" \
               --release-notes-url-prefix "$release_url" \
               --link "https://github.com/$GITHUB_REPOSITORY" \
               "$release_directory"
 
-          set --
-          if [ "$version" = "1.1.3" ]; then
-            set -- --require-critical
-          fi
           signature="$(python3 scripts/verify-appcast.py \
-            "$release_directory/appcast.xml" "$version" "$((GITHUB_RUN_NUMBER + 1))" "$release_url$archive_name" \
-            "$@")"
+            "$release_directory/appcast.xml" "$version" "$build" "$release_url$archive_name")"
           printf '%s' "$SPARKLE_EDDSA_PRIVATE_KEY" |
             "$RUNNER_TEMP/sparkle-tools/bin/sign_update" --ed-key-file - \
               --verify "$release_directory/$archive_name" "$signature"
@@ -105,31 +100,120 @@ jobs:
               --verify "$release_directory/appcast.xml"
 
           echo "RELEASE_DIRECTORY=$release_directory" >> "$GITHUB_ENV"
-          echo "RELEASE_ARCHIVE=$archive_name" >> "$GITHUB_ENV"
           echo "RELEASE_VERSION=$version" >> "$GITHUB_ENV"
 
-      - name: Publish the GitHub Release
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          notes="$RELEASE_DIRECTORY/APIAccountHub-${RELEASE_VERSION}-arm64.md"
-          gh release create "$GITHUB_REF_NAME" \
-            "$RELEASE_DIRECTORY/$RELEASE_ARCHIVE" \
-            "$RELEASE_DIRECTORY/appcast.xml" \
-            "$notes" \
-            --repo "$GITHUB_REPOSITORY" \
-            --title "API 账号聚合 $RELEASE_VERSION" \
-            --notes-file scripts/release-notes.md \
-            --latest
-
-      - name: Verify published assets
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" \
-            --json assets --jq '.assets[].name' | sort
-
+      - name: Upload macOS release assets
+        uses: actions/upload-artifact@v4
+        with:
+          name: macos-release
+          path: |
+            ${{ runner.temp }}/release/APIAccountHub-*-arm64.zip
+            ${{ runner.temp }}/release/APIAccountHub-*-arm64.md
+            ${{ runner.temp }}/release/appcast.xml
+          if-no-files-found: error
+          retention-days: 1
     env:
       SPARKLE_EDDSA_PRIVATE_KEY: ${{ secrets.SPARKLE_EDDSA_PRIVATE_KEY }}
+
+  build-windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: windows/package-lock.json
+      - name: Verify Windows package version matches the shared release tag
+        shell: pwsh
+        working-directory: windows
+        run: |
+          $version = node -p "require('./package.json').version"
+          if ($env:GITHUB_REF_NAME -ne "v$version") {
+            throw "Release tag $env:GITHUB_REF_NAME does not match Windows package version $version"
+          }
+      - run: npm ci
+        working-directory: windows
+      - run: npm run check
+        working-directory: windows
+      - run: npm test
+        working-directory: windows
+      - name: Check shared portal scripts
+        run: node --test Tests/PortalCheckInJavaScriptTests/*.test.cjs
+      - name: Install desktop test runtime
+        working-directory: windows
+        run: node node_modules/electron/install.js
+      - run: node scripts/prepare.cjs
+        working-directory: windows
+      - run: npm run smoke
+        working-directory: windows
+      - run: npm run build:win
+        working-directory: windows
+      - run: npm run build:installer
+        working-directory: windows
+      - run: node scripts/verify-package.cjs
+        working-directory: windows
+      - name: Upload Windows release assets
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-release
+          path: |
+            windows/dist/APIAccountHub-*-windows-x64-setup.exe
+            windows/dist/APIAccountHub-*-windows-x64-setup.exe.blockmap
+            windows/dist/APIAccountHub-*-windows-x64.zip
+            windows/dist/latest.yml
+            windows/dist/SHA256SUMS.txt
+          if-no-files-found: error
+          retention-days: 1
+
+  publish:
+    runs-on: ubuntu-latest
+    needs: [build-macos, build-windows]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: macos-release
+          path: ${{ runner.temp }}/release
+      - uses: actions/download-artifact@v4
+        with:
+          name: windows-release
+          path: ${{ runner.temp }}/release
+      - name: Publish one GitHub Release for both platforms
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_DIRECTORY: ${{ runner.temp }}/release
+        run: |
+          set -euo pipefail
+          if [[ "$GITHUB_REF_NAME" =~ ^v([0-9]+\.[0-9]+\.[0-9]+)$ ]]; then
+            version="${BASH_REMATCH[1]}"
+          else
+            printf 'Tag must use vMAJOR.MINOR.PATCH, received %s\n' "$GITHUB_REF_NAME" >&2
+            exit 1
+          fi
+          gh release create "$GITHUB_REF_NAME" "$RELEASE_DIRECTORY"/* \
+            --repo "$GITHUB_REPOSITORY" \
+            --title "API 账号聚合 $version" \
+            --notes-file scripts/release-notes.md \
+            --latest
+      - name: Verify both platform packages are published together
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          assets="$(gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name')"
+          printf '%s\n' "$assets" | sort
+          for required in \
+            "APIAccountHub-${GITHUB_REF_NAME#v}-arm64.zip" \
+            "APIAccountHub-${GITHUB_REF_NAME#v}-arm64.md" \
+            appcast.xml \
+            "APIAccountHub-${GITHUB_REF_NAME#v}-windows-x64-setup.exe" \
+            "APIAccountHub-${GITHUB_REF_NAME#v}-windows-x64-setup.exe.blockmap" \
+            "APIAccountHub-${GITHUB_REF_NAME#v}-windows-x64.zip" \
+            latest.yml \
+            SHA256SUMS.txt; do
+            if ! printf '%s\n' "$assets" | grep -Fxq "$required"; then
+              printf 'Release is missing required asset: %s\n' "$required" >&2
+              exit 1
+            fi
+          done

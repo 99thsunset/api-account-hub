@@ -19,14 +19,15 @@ const {
 } = require('../lib/windows-updater.cjs');
 
 function makeRelease(version, overrides = {}) {
+  const tag = overrides.tag_name ?? `windows-v${version}`;
   return {
-    tag_name: `windows-v${version}`,
+    tag_name: tag,
     draft: false,
     prerelease: false,
     assets: [
-      { name: `APIAccountHub-${version}-windows-x64.zip`, size: 5000, browser_download_url: `https://github.com/99thsunset/api-account-hub/releases/download/windows-v${version}/APIAccountHub-${version}-windows-x64.zip` },
-      { name: 'latest.yml', size: 300, browser_download_url: `https://github.com/99thsunset/api-account-hub/releases/download/windows-v${version}/latest.yml` },
-      { name: `APIAccountHub-${version}-windows-x64-setup.exe`, size: 5000, browser_download_url: `https://github.com/99thsunset/api-account-hub/releases/download/windows-v${version}/setup.exe` }
+      { name: `APIAccountHub-${version}-windows-x64.zip`, size: 5000, browser_download_url: `https://github.com/99thsunset/api-account-hub/releases/download/${tag}/APIAccountHub-${version}-windows-x64.zip` },
+      { name: 'latest.yml', size: 300, browser_download_url: `https://github.com/99thsunset/api-account-hub/releases/download/${tag}/latest.yml` },
+      { name: `APIAccountHub-${version}-windows-x64-setup.exe`, size: 5000, browser_download_url: `https://github.com/99thsunset/api-account-hub/releases/download/${tag}/setup.exe` }
     ],
     ...overrides
   };
@@ -50,7 +51,10 @@ function response(status, body) {
 
 test('Windows Release 筛选只选有效的新稳定版本，并排除 macOS、草稿和缺少更新元数据的发布', () => {
   const releases = [
-    { ...makeRelease('9.0.0'), tag_name: 'v9.0.0' },
+    { tag_name: 'v9.0.0', draft: false, prerelease: false, assets: [
+      { name: 'appcast.xml', size: 300, browser_download_url: 'https://github.com/99thsunset/api-account-hub/releases/download/v9.0.0/appcast.xml' },
+      { name: 'APIAccountHub-9.0.0-arm64.zip', size: 5000, browser_download_url: 'https://github.com/99thsunset/api-account-hub/releases/download/v9.0.0/APIAccountHub-9.0.0-arm64.zip' }
+    ] },
     makeRelease('8.0.0', { draft: true }),
     makeRelease('7.0.0', { prerelease: true }),
     makeRelease('6.5.0', { draft: undefined, prerelease: undefined }),
@@ -64,7 +68,9 @@ test('Windows Release 筛选只选有效的新稳定版本，并排除 macOS、�
   assert.equal(selectWindowsRelease(releases, '0.2.1'), null);
   assert.equal(selectWindowsRelease({}, '0.1.0'), null);
   assert.equal(releaseVersion(makeRelease('1.2.3')), '1.2.3');
+  assert.equal(releaseVersion(makeRelease('1.2.3', { tag_name: 'v1.2.3' })), '1.2.3');
   assert.equal(releaseVersion({ tag_name: 'windows-v01.2.3' }), null);
+  assert.equal(selectWindowsRelease([makeRelease('0.1.10'), makeRelease('1.2.0', { tag_name: 'v1.2.0' })], '0.1.10').tag_name, 'v1.2.0');
 });
 
 test('版本比较按数字处理并拒绝非规范 semver', () => {
@@ -76,16 +82,18 @@ test('版本比较按数字处理并拒绝非规范 semver', () => {
   assert.throws(() => compareVersions('1.2', '1.2.0'), /版本号格式无效/);
 });
 
-test('更新源只能指向固定仓库的规范 Windows Release 标签', () => {
+test('更新源接受共用版本与历史 Windows 标签，并拒绝不规范标签', () => {
   assert.equal(updateFeedURL('windows-v0.2.0'), 'https://github.com/99thsunset/api-account-hub/releases/download/windows-v0.2.0/');
-  for (const value of ['v0.2.0', 'windows-v01.2.0', 'windows-v999999999999999999999.2.0', 'windows-v1.2.3/../../other', 'https://evil.test/windows-v1.2.3']) {
+  assert.equal(updateFeedURL('v1.2.0'), 'https://github.com/99thsunset/api-account-hub/releases/download/v1.2.0/');
+  for (const value of ['v01.2.0', 'windows-v01.2.0', 'windows-v999999999999999999999.2.0', 'windows-v1.2.3/../../other', 'https://evil.test/windows-v1.2.3']) {
     assert.throws(() => updateFeedURL(value), /标签无效/);
   }
 });
 
-test('便携版 Release 链接只能指向固定仓库的对应 Windows 标签', () => {
+test('便携版 Release 链接接受共用版本与历史 Windows 标签', () => {
   assert.equal(releasePageURL('windows-v0.2.0'), 'https://github.com/99thsunset/api-account-hub/releases/tag/windows-v0.2.0');
-  for (const value of ['v0.2.0', 'windows-v01.2.0', 'windows-v1.2.3/../../other', 'https://evil.test/windows-v1.2.3']) {
+  assert.equal(releasePageURL('v1.2.0'), 'https://github.com/99thsunset/api-account-hub/releases/tag/v1.2.0');
+  for (const value of ['v01.2.0', 'windows-v01.2.0', 'windows-v1.2.3/../../other', 'https://evil.test/windows-v1.2.3']) {
     assert.throws(() => releasePageURL(value), /标签无效/);
   }
 });
@@ -151,11 +159,15 @@ test('便携版无更新时报告最新版本，网络错误后可手动重试',
 test('安装版检查只设定经过验证的 Windows feed，并可在网络错误后重试', async () => {
   const { autoUpdater, calls } = updaterDouble();
   let attempt = 0;
+  const macOSRelease = { tag_name: 'v9.0.0', draft: false, prerelease: false, assets: [
+    { name: 'appcast.xml', size: 300, browser_download_url: 'https://github.com/99thsunset/api-account-hub/releases/download/v9.0.0/appcast.xml' },
+    { name: 'APIAccountHub-9.0.0-arm64.zip', size: 5000, browser_download_url: 'https://github.com/99thsunset/api-account-hub/releases/download/v9.0.0/APIAccountHub-9.0.0-arm64.zip' }
+  ] };
   const updater = new WindowsUpdater({ currentVersion: '0.1.0', installed: true, autoUpdater,
     fetcher: async () => {
       attempt++;
       if (attempt === 1) throw new Error('network unavailable');
-      return response(200, JSON.stringify([makeRelease('0.2.0'), { ...makeRelease('9.0.0'), tag_name: 'v9.0.0' }]));
+      return response(200, JSON.stringify([makeRelease('0.2.0'), macOSRelease]));
     } });
 
   const failed = await updater.check({ manual: true });

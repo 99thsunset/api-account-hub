@@ -124,6 +124,17 @@ test('OpenMinds uses its independent daily-claim contract, confirms once and ret
     assert.equal(JSON.stringify(result).includes('synthetic-openminds-session'), false);
 });
 
+test('OpenMinds accepts its positive claim receipt while status is still stale', async () => {
+    const { api, calls } = harness({
+        'GET /claim/api/status': openMindsStatus(),
+        'POST /claim/api/daily': { status: 200, body: { amount: 12.5 } }
+    }, {}, openMindsOrigin);
+    const result = await api.background('');
+    assert.equal(result.status, 'succeeded');
+    assert.equal(calls.filter((call) => call.method === 'POST').length, 1);
+    assert.equal(calls.filter((call) => call.method === 'GET').length, 2);
+});
+
 test('OpenMinds falls back to captured authorization when browser storage is unavailable', async () => {
     const { api, window, calls } = harness({
         'GET /api/v1/auth/me': { status: 200, body: { code: 0, data: {} } },
@@ -198,9 +209,8 @@ test('OpenMinds rejects authentication errors, malformed states and non-2xx resp
     }
 });
 
-test('OpenMinds does not treat a claimed amount alone as proof of success or replay an uncertain claim', async () => {
+test('OpenMinds does not replay a claim without a positive receipt or confirmed status', async () => {
     for (const submission of [
-        { status: 200, body: { amount: 12.5 } },
         { status: 200, body: { amount: 0 } },
         { status: 200, body: { error: 'fixture rejected' } },
         new Error('fixture timeout')
@@ -230,18 +240,19 @@ test('OpenMinds confirms an interrupted claim using status without a second POST
     assert.equal(calls.filter((call) => call.method === 'POST').length, 1);
 });
 
-test('OpenMinds requires a valid confirmation even after a successful amount response', async () => {
-    for (const confirmed of [
-        { status: 401, body: { error: '请先登录' } },
-        { status: 200, body: {} },
-        { ...openMindsStatus({ claimed_today: true }), status: 500 }
+test('OpenMinds requires status confirmation when the claim response has no positive amount', async () => {
+    for (const [submission, confirmed] of [
+        [{ status: 200, body: {} }, { status: 401, body: { error: '请先登录' } }],
+        [{ status: 200, body: { amount: 0 } }, { status: 200, body: {} }],
+        [{ status: 200, body: { amount: 0 } }, { ...openMindsStatus({ claimed_today: true }), status: 500 }]
     ]) {
         let reads = 0;
         const { api, calls } = harness({
             'GET /claim/api/status': () => ++reads === 1 ? openMindsStatus() : confirmed,
-            'POST /claim/api/daily': { status: 200, body: { amount: 12.5 } }
+            'POST /claim/api/daily': submission
         }, {}, openMindsOrigin);
-        assert.equal((await api.background('')).status, 'uncertain');
+        const result = await api.background('');
+        assert.equal(result.status, 'uncertain');
         assert.equal(calls.filter((call) => call.method === 'POST').length, 1);
     }
 });

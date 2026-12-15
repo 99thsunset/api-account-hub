@@ -4,9 +4,9 @@
 
 ## 使用
 
-解压 `APIAccountHub-0.1.10-windows-x64.zip` 到固定目录，然后运行 `APIAccountHub.exe`。请保留同一目录内的全部运行时文件，不能单独复制 EXE。便携版会在启动后及每 12 小时检查更新；发现新版本时会锁定主界面并打开对应 Windows Release，需退出应用、替换整个文件夹后重新启动。
+解压 `APIAccountHub-1.2.0-windows-x64.zip` 到固定目录，然后运行 `APIAccountHub.exe`。请保留同一目录内的全部运行时文件，不能单独复制 EXE。便携版会在启动后及每 12 小时检查更新；发现新版本时会锁定主界面并打开对应 Release，需退出应用、替换整个文件夹后重新启动。
 
-也可从 [Windows v0.1.10 Release](https://github.com/99thsunset/api-account-hub/releases/tag/windows-v0.1.10) 下载 `APIAccountHub-0.1.10-windows-x64-setup.exe`，安装到当前 Windows 用户目录。安装版会在启动时、每 12 小时及电脑唤醒后检查更新。发现新版本后应用进入强制更新页，期间不能使用账号与资料功能；用户可下载更新并重启安装。检查或下载失败时会保留重试和 Release 页面入口。首次检查 GitHub 失败则允许继续使用。
+也可从 [v1.2.0 统一 Release](https://github.com/99thsunset/api-account-hub/releases/tag/v1.2.0) 下载 `APIAccountHub-1.2.0-windows-x64-setup.exe`，安装到当前 Windows 用户目录。同一 Release 也包含 macOS arm64 应用和 Sparkle appcast。安装版会在启动时、每 12 小时及电脑唤醒后检查更新。发现新版本后应用进入强制更新页，期间不能使用账号与资料功能；用户可下载更新并重启安装。检查或下载失败时会保留重试和 Release 页面入口。首次检查 GitHub 失败则允许继续使用。
 
 v0.1.1 及更早版本未包含强制更新门禁，因此不能通过服务端远程锁定这些旧客户端；首次升级到 v0.1.2 仍须在旧版更新提示中完成安装。安装 v0.1.2 后，后续被发现的新版会强制完成更新才能继续使用。便携版始终需要用户手动下载 ZIP 并替换整个应用目录。
 
@@ -70,13 +70,13 @@ npm run build:win
 
 `npm run smoke` 使用临时资料和本机合成门户，验证主窗口 IPC、账号 Cookie 隔离、登录填写、同步、单次签到、批量余额探测、工作台单行统计、公益站卡片密度及宽窄窗口布局；不会读取已有 macOS 或 Windows 账号资料。Windows 上还使用真实 DPAPI 本地存储，macOS 上使用测试凭据适配器以避免访问系统钥匙串。
 
-`build:win` 输出 `dist/APIAccountHub-0.1.10-windows-x64.zip`，可以从 macOS 交叉构建。macOS 上可用 `node scripts/verify-package.cjs --portable-only` 校验便携包；Windows 上还可生成带更新元数据的 NSIS 安装包：
+`build:win` 输出 `dist/APIAccountHub-1.2.0-windows-x64.zip`，可以从 macOS 交叉构建。macOS 上可用 `node scripts/verify-package.cjs --portable-only` 校验便携包；Windows 上还可生成带更新元数据的 NSIS 安装包：
 
 ```powershell
 npm run build:installer
 ```
 
-`.github/workflows/windows.yml` 在 Windows runner 上执行语法检查、单元测试、共享脚本回归、桌面冒烟测试和打包校验。推送 `windows-vMAJOR.MINOR.PATCH` 标签会触发 `.github/workflows/windows-release.yml`，校验标签与包版本一致后发布安装包、便携 ZIP、`latest.yml`、差分 blockmap 和 SHA-256 校验文件。Windows Release 明确标记为非 Latest，macOS Sparkle 更新仍使用 macOS Release 的 appcast。
+推送 `vMAJOR.MINOR.PATCH` 标签会触发 `.github/workflows/release.yml`。Windows 与 macOS 分别完成语法、行为和桌面构建检查后，工作流把两个平台的包、`latest.yml`、差分 blockmap、SHA-256 校验文件及 macOS Sparkle appcast 一起上传到同一个 Release。Windows 自动更新接受共用的 `v` 标签，也继续兼容旧版 `windows-v` Release。
 
 资源准备脚本会从 `Sources/APIAccountHub/Resources` 复制签到脚本并核对字节一致性。修改共享脚本后，重新执行 `npm start` 或构建即可更新副本。
 

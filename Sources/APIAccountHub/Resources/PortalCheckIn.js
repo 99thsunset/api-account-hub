@@ -223,18 +223,22 @@ function installPortalCheckIn(expectedOrigin) {
             // Exactly one daily claim. Invitation rewards are a separate action.
             submitted = await request('/claim/api/daily', 'POST');
         }
+        const submittedSucceeded = submitted && submitted.status >= 200 && submitted.status < 300
+            && !submitted.body?.error && submitted.body?.success !== false
+            && finiteAmount(submitted.body?.amount) && Number(submitted.body.amount) > 0;
         for (let attempt = 0; attempt < (selector === null ? 1 : 4); attempt++) {
             if (selector !== null) await new Promise((resolve) => setTimeout(resolve, 350));
             const confirmed = await request('/claim/api/status');
             const confirmedState = openMindsState(confirmed);
             if (confirmedState === 'alreadyCompleted') {
-                const success = selector !== null || (submitted.status >= 200 && submitted.status < 300
-                    && !submitted.body?.error && submitted.body?.success !== false
-                    && finiteAmount(submitted.body?.amount) && Number(submitted.body.amount) > 0);
+                const success = selector !== null || submittedSucceeded;
                 return result(success ? 'succeeded' : 'alreadyCompleted', openMindsBalance(confirmed.body));
             }
             if (confirmedState !== 'ready') break;
         }
+        // OpenMinds' official page treats a positive amount from the daily endpoint as the claim receipt.
+        // Status can lag behind that write, so use it for balance/recovery without overriding the receipt.
+        if (selector === null && submittedSucceeded) return result('succeeded');
         if (submitted?.status === 401) return result('needsLogin');
         return result(failureStatus(submitted?.body, 'uncertain'));
     };

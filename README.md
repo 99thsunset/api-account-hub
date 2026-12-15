@@ -2,11 +2,11 @@
 
 一个本地 macOS 桌面工具，用来整理 API 中转站、多个登录账号及其 API Key。
 
-macOS 下载：[v1.1.9 应用包](https://github.com/99thsunset/api-account-hub/releases/download/v1.1.9/APIAccountHub-1.1.9-arm64.zip) · [版本说明](https://github.com/99thsunset/api-account-hub/releases/tag/v1.1.9)。需要 Apple Silicon Mac 与 macOS 14 或更新版本。
+macOS 下载：[v1.2.0 应用包](https://github.com/99thsunset/api-account-hub/releases/download/v1.2.0/APIAccountHub-1.2.0-arm64.zip) · [Windows 安装包](https://github.com/99thsunset/api-account-hub/releases/download/v1.2.0/APIAccountHub-1.2.0-windows-x64-setup.exe) · [Windows 便携 ZIP](https://github.com/99thsunset/api-account-hub/releases/download/v1.2.0/APIAccountHub-1.2.0-windows-x64.zip) · [v1.2.0 统一版本说明](https://github.com/99thsunset/api-account-hub/releases/tag/v1.2.0)。需要 Apple Silicon Mac 与 macOS 14 或更新版本。
 
-Windows 10 / 11 64 位版本位于 [`windows/`](windows/README.md)，使用独立的 Electron 应用，支持多站点、多账号、多 Key、网页登录同步、签到和加密备份迁移。构建便携版使用 `cd windows && npm ci && npm run build:win`，产物为 `windows/dist/APIAccountHub-0.1.10-windows-x64.zip`；解压全部文件后运行 `APIAccountHub.exe`。两个平台可通过 `.iapibackup` 加密备份交换资料，网页登录会话需要重新登录。
+Windows 10 / 11 64 位版本位于 [`windows/`](windows/README.md)，使用独立的 Electron 应用，支持多站点、多账号、多 Key、网页登录同步、签到和加密备份迁移。构建便携版使用 `cd windows && npm ci && npm run build:win`，默认产物为 `windows/dist/APIAccountHub-1.2.0-windows-x64.zip`；解压全部文件后运行 `APIAccountHub.exe`。两个平台可通过 `.iapibackup` 加密备份交换资料，网页登录会话需要重新登录。
 
-Windows 下载：[安装包](https://github.com/99thsunset/api-account-hub/releases/download/windows-v0.1.10/APIAccountHub-0.1.10-windows-x64-setup.exe) · [便携 ZIP](https://github.com/99thsunset/api-account-hub/releases/download/windows-v0.1.10/APIAccountHub-0.1.10-windows-x64.zip) · [版本说明](https://github.com/99thsunset/api-account-hub/releases/tag/windows-v0.1.10)。从 v0.1.2 开始，启动时立即检查更新；发现较新版本后会锁定应用，直到安装版完成安装或便携版替换整个文件夹。首次检查遇到 GitHub 网络故障时仍可使用并重试。v0.1.1 及更早版本尚无强制门禁，首次升级仍需通过旧版更新提示安装 v0.1.2。Windows 使用独立版本标签，macOS 在线更新继续使用带签名 appcast 的 macOS Release。
+Windows 下载：[v1.2.0 安装包](https://github.com/99thsunset/api-account-hub/releases/download/v1.2.0/APIAccountHub-1.2.0-windows-x64-setup.exe) · [便携 ZIP](https://github.com/99thsunset/api-account-hub/releases/download/v1.2.0/APIAccountHub-1.2.0-windows-x64.zip)。Windows 安装版启动时、每 12 小时及唤醒后检查更新；发现新版后需安装更新才能继续使用。旧 `windows-v` 版本仍可更新到共用的 `v` 标签版本。两个平台的安装包、macOS appcast 与校验文件现在都发布在同一个 GitHub Release。
 
 ## 运行
 
@@ -22,7 +22,7 @@ swift run APIAccountHub
 sh scripts/build-app.sh
 ```
 
-应用包会生成在 `build/API账号聚合.app`。默认版本为 1.1.9（构建号 12），发布构建可设置 `APP_VERSION` 和 `APP_BUILD`；需要指定本机 SDK 时可设置 `MACOS_SDK_PATH`。
+应用包会生成在 `build/API账号聚合.app`。默认版本为 1.2.0（构建号 13），发布构建可设置 `APP_VERSION` 和 `APP_BUILD`；需要指定本机 SDK 时可设置 `MACOS_SDK_PATH`。
 
 ## 在线更新与发布
 
@@ -32,7 +32,7 @@ v1.1.3 发布时标记为 Sparkle 关键更新，不提供“跳过此版本”�
 
 早期尚未内置 Sparkle 的版本不能在线更新。首次升级到带更新器的版本需要从 GitHub Releases 手动下载一次，之后即可在线检查和安装新版本。
 
-公开源码和发布仓库位于 https://github.com/99thsunset/api-account-hub。推送符合 `vMAJOR.MINOR.PATCH` 格式的标签会触发 `.github/workflows/release.yml`，构建 arm64 应用、生成签名 appcast，并上传压缩包与发行说明。版本号来自标签，构建号来自 GitHub Actions 运行序号。
+公开源码和发布仓库位于 https://github.com/99thsunset/api-account-hub。推送符合 `vMAJOR.MINOR.PATCH` 格式的标签会触发 `.github/workflows/release.yml`：macOS 与 Windows 分别运行测试并打包，二者成功后再把两个平台的安装包、便携包、签名 appcast 和校验文件上传到同一个 GitHub Release。版本号来自共同标签，macOS 构建号来自 GitHub Actions 运行序号。发布前同步更新 `windows/package.json` 的版本号。
 
 ## 维护公益站目录
 
@@ -40,7 +40,7 @@ v1.1.3 发布时标记为 Sparkle 关键更新，不提供“跳过此版本”�
 
 目录文件提交到 `main` 不会触发应用发版；只有推送符合版本格式的发布标签才会构建新版本。目录中的链接对所有能访问公开仓库的人可见，应用界面隐藏链接只是避免直接展示，不提供访问控制。创建中转站后，链接会成为该站点资料的一部分。
 
-后续发布使用 `git tag v1.2.0` 和 `git push origin v1.2.0`。仓库的 Actions Secret `SPARKLE_EDDSA_PRIVATE_KEY` 在初始化发布仓库时设置一次。不要用 `git push --tags` 推送本机其他未发布标签。
+发布时先更新 macOS 与 Windows 版本号及发行说明，再创建并推送同名 `vMAJOR.MINOR.PATCH` 标签。仓库的 Actions Secret `SPARKLE_EDDSA_PRIVATE_KEY` 在初始化发布仓库时设置一次。不要用 `git push --tags` 推送本机其他未发布标签。
 
 Sparkle 私钥保存在该仓库的 Actions Secret `SPARKLE_EDDSA_PRIVATE_KEY` 中，公钥位于 `scripts/sparkle-public-key.txt`。私钥仅通过标准输入传给 Sparkle 签名工具，不进入仓库、日志或发布包。不要轮换或删除该密钥，否则现有安装无法验证后续更新。
 
@@ -101,7 +101,7 @@ Sparkle 私钥保存在该仓库的 Actions Secret `SPARKLE_EDDSA_PRIVATE_KEY` �
 - 自动选择会先查询已知的 New API、星驰 API、Sub2API Pro 或 APIfuli 签到状态接口，确认功能启用且当天未签到后提交一次。APIfuli 使用 `/api/v1/redeem/checkin`，通过 `checked_in` 状态确认签到结果。星驰 API 使用 Sub2API 分支协议 `/api/v1/user/checkin`，需在网页登录以建立 Bearer 会话，API Key 不能用于该管理接口。接口不适配时尝试网页操作。
 - 标准 Sub2API 官方版本没有统一的签到接口。基于它的中转站可能自定义签到路径和返回字段，应用只会自动调用已识别的协议，其他站点可用网页点击方式或配置按钮选择器。状态会区分“站点未开放签到”和“未识别签到方式”。
 - AgentRouter 通过重新登录发放额度。签到会调用站点注销接口并启动 GitHub OAuth，优先复用该账号内置浏览器的 GitHub 会话。账号资料中的开关控制是否自动填写已保存的 GitHub 用户名、密码和可选 TOTP 密钥。需要密码但未启用自动填写，或遇到 CAPTCHA、其他安全验证时，请在该账号的网页登录窗口完成操作。应用不会绕过 CAPTCHA。回调未确认当日额度时会显示“额度未确认”，不会标记为签到成功。
-- OpenMinds 公益站（`openminds.one`）使用独立的每日领取规则：先以 `GET /claim/api/status` 读取 `enabled`、`claimed_today`、`available`，确认可领后仅提交一次 `POST /claim/api/daily`，再回查当日已领状态并更新 USD 余额。自动选择、后台接口和网页点击均支持；网页点击仅操作 `/claim/` 的每日领取按钮，不领取邀请奖励。复用该账号浏览器的登录会话，适配脚本不会将登录凭据返回应用或写入导航地址。每日额度按站点规则在北京时间 0 点刷新、补足而不累积，金额从接口读取。余额已满时单独提示，不记作今日已领；使用额度后可手动重试。提交超时只回查，不重放请求、不回退网页重复点击。2026-12-12 已核实公开领取页脚本、未登录状态接口的 HTTP 401，以及应用内已登录账号的领取页（当日已领取）；新增规则发起领取后的真实到账尚未验证。
+- OpenMinds 公益站（`openminds.one`）使用独立的每日领取规则：先以 `GET /claim/api/status` 读取 `enabled`、`claimed_today`、`available`，确认可领后仅提交一次 `POST /claim/api/daily`。官网返回有效正数到账金额时即确认为成功；状态接口随后用于读取最新 USD 余额和恢复中断请求。自动选择、后台接口和网页点击均支持；网页点击仅操作 `/claim/` 的每日领取按钮，不领取邀请奖励。复用该账号浏览器的登录会话，适配脚本不会将登录凭据返回应用或写入导航地址。每日额度按站点规则在北京时间 0 点刷新、补足而不累积。余额已满时单独提示，不记作今日已领；使用额度后可手动重试。提交超时只回查，不重放请求、不回退网页重复点击。
 - 网页点击会查找官网中明确的签到按钮与入口，并检查点击后的已签到状态。特殊站点可填写官网内的相对页面路径和按钮 CSS 选择器。
 - 后台接口通过账号的隐藏浏览器会话执行同源请求。页面已发出的有效管理请求中，认证与 CSRF 请求头只在该 WebView 内存中复用，不传回应用或写入元数据。
 - 应用运行期间每分钟检查到期账号。关闭应用或电脑休眠期间会暂停，错过时间会在下次启动或唤醒后补执行当天任务。同一账号同一天只自动尝试一次，成功、失败及结果待确认状态都会持久化，手动签到可用于处理登录或验证后重试。可在 macOS“设置”中启用登录时启动应用，是否按时运行仍取决于 Mac 已登录、应用未退出且设备未休眠。
