@@ -32,7 +32,7 @@ for (const file of ['main.cjs', 'preload.cjs']) {
   assert.ok(asar.extractFile(archive, file).equals(fs.readFileSync(path.join(root, file))), `打包代码过期：${file}`); count++;
 }
 for (const directory of ['lib', 'renderer', 'assets']) compare(directory);
-for (const name of ['PortalCheckIn.js', 'AgentRouterGitHubLogin.js', 'PortalAnnouncements.js', 'egg-handoff-loading.mp4', 'egg-handoff-loading-poster.jpg', 'egg-loading-credits.txt']) {
+for (const name of ['PortalCheckIn.js', 'AgentRouterGitHubLogin.js', 'PortalAnnouncements.js', 'egg-handoff-loading.mp4', 'egg-handoff-loading-poster.jpg', 'api-queue-checkin.mp4', 'api-queue-checkin-poster.jpg', 'egg-loading-credits.txt']) {
   const source = path.join(root, '..', 'Sources', 'APIAccountHub', 'Resources', name);
   assert.ok(asar.extractFile(archive, `assets/${name}`).equals(fs.readFileSync(source)), `共享脚本不一致：${name}`);
 }

@@ -2,13 +2,13 @@
 
 一个本地 macOS 桌面工具，用来整理 API 中转站、多个登录账号及其 API Key。
 
-macOS 下载：[v1.2.0 应用包](https://github.com/99thsunset/api-account-hub/releases/download/v1.2.0/APIAccountHub-1.2.0-arm64.zip) · [Windows 安装包](https://github.com/99thsunset/api-account-hub/releases/download/v1.2.0/APIAccountHub-1.2.0-windows-x64-setup.exe) · [Windows 便携 ZIP](https://github.com/99thsunset/api-account-hub/releases/download/v1.2.0/APIAccountHub-1.2.0-windows-x64.zip) · [v1.2.0 统一版本说明](https://github.com/99thsunset/api-account-hub/releases/tag/v1.2.0)。需要 Apple Silicon Mac 与 macOS 14 或更新版本。
+macOS 下载：[v1.2.1 应用包](https://github.com/99thsunset/api-account-hub/releases/download/v1.2.1/APIAccountHub-1.2.1-arm64.zip) · [Windows 安装包](https://github.com/99thsunset/api-account-hub/releases/download/v1.2.1/APIAccountHub-1.2.1-windows-x64-setup.exe) · [Windows 便携 ZIP](https://github.com/99thsunset/api-account-hub/releases/download/v1.2.1/APIAccountHub-1.2.1-windows-x64.zip) · [v1.2.1 统一版本说明](https://github.com/99thsunset/api-account-hub/releases/tag/v1.2.1)。需要 Apple Silicon Mac 与 macOS 14 或更新版本。
 
-v1.2.1 预览版：[macOS arm64](https://github.com/99thsunset/api-account-hub/releases/download/v1.2.1-preview.1/APIAccountHub-1.2.1-arm64.zip) · [Windows 安装包](https://github.com/99thsunset/api-account-hub/releases/download/v1.2.1-preview.1/APIAccountHub-1.2.1-windows-x64-setup.exe) · [Windows 便携 ZIP](https://github.com/99thsunset/api-account-hub/releases/download/v1.2.1-preview.1/APIAccountHub-1.2.1-windows-x64.zip)。这是手动下载的预览版，不会强制安装；稳定版更新通道仍以 v1.2.0 为准。
+批量签到期间只显示一个循环播放的队列动画；下方账号记录按签到顺序逐项出现，显示当前账号与结果，任务结束后动画停止。
 
 Windows 10 / 11 64 位版本位于 [`windows/`](windows/README.md)，使用独立的 Electron 应用，支持多站点、多账号、多 Key、网页登录同步、签到和加密备份迁移。构建便携版使用 `cd windows && npm ci && npm run build:win`，默认产物为 `windows/dist/APIAccountHub-1.2.1-windows-x64.zip`；解压全部文件后运行 `APIAccountHub.exe`。两个平台可通过 `.iapibackup` 加密备份交换资料，网页登录会话需要重新登录。
 
-Windows 下载：[v1.2.0 安装包](https://github.com/99thsunset/api-account-hub/releases/download/v1.2.0/APIAccountHub-1.2.0-windows-x64-setup.exe) · [便携 ZIP](https://github.com/99thsunset/api-account-hub/releases/download/v1.2.0/APIAccountHub-1.2.0-windows-x64.zip)。Windows 安装版启动时、每 12 小时及唤醒后检查更新。本次预览版保持可选更新，旧版更新器保留其原有行为。旧版 Windows 更新器只识别 `windows-v` 标签，因此 v0.1.x 到 v1.2.0 通过 [兼容更新](https://github.com/99thsunset/api-account-hub/releases/tag/windows-v1.2.0)完成首次升级。v1.2.0 及之后使用新版更新器，可直接检查共用 `v` 标签版本。两个平台的正式安装包、macOS appcast 与校验文件位于同一个 GitHub Release。
+Windows 下载：[v1.2.1 安装包](https://github.com/99thsunset/api-account-hub/releases/download/v1.2.1/APIAccountHub-1.2.1-windows-x64-setup.exe) · [便携 ZIP](https://github.com/99thsunset/api-account-hub/releases/download/v1.2.1/APIAccountHub-1.2.1-windows-x64.zip)。Windows 安装版启动时、每 12 小时及唤醒后检查更新，新版更新提示为可选。旧版 Windows 更新器只识别 `windows-v` 标签，因此 v0.1.x 到 v1.2.0 通过 [兼容更新](https://github.com/99thsunset/api-account-hub/releases/tag/windows-v1.2.0)完成首次升级。v1.2.0 及之后使用新版更新器，可直接检查共用 `v` 标签版本。两个平台的正式安装包、macOS appcast 与校验文件位于同一个 GitHub Release。
 
 ## 运行
 
@@ -30,7 +30,7 @@ sh scripts/build-app.sh
 
 应用内置 Sparkle 2.10.1，默认每天检查 GitHub Releases 的签名 appcast。也可从应用菜单或 macOS“设置”的“软件更新”中手动检查。下载更新后，Sparkle 会显示发行说明并在用户确认后安装。更新使用独立 Ed25519 密钥签名，并要求签名 appcast、验证下载包和匹配应用 Bundle ID。
 
-v1.1.3 发布时标记为 Sparkle 关键更新，不提供“跳过此版本”，旧版仍可选择稍后安装。此标记不会远程锁定旧版客户端；Windows 的应用功能门禁由独立更新器实现。本次预览版不添加关键更新标记，也不覆盖稳定版更新源。
+v1.1.3 发布时标记为 Sparkle 关键更新，不提供“跳过此版本”，旧版仍可选择稍后安装。此标记不会远程锁定旧版客户端；Windows 的应用功能门禁由独立更新器实现。v1.2.1 不添加关键更新标记，继续沿用稳定版更新通道。
 
 早期尚未内置 Sparkle 的版本不能在线更新。首次升级到带更新器的版本需要从 GitHub Releases 手动下载一次，之后即可在线检查和安装新版本。
 

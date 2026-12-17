@@ -5,6 +5,7 @@ struct BatchCheckInSheet: View {
     var providerID: UUID?
 
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var selectedAccountIDs = Set<UUID>()
     @State private var showsResults = false
     @State private var errorMessage: String?
@@ -40,7 +41,7 @@ struct BatchCheckInSheet: View {
         }
         .background(HubTheme.canvas)
         .tint(HubTheme.accent)
-        .frame(minWidth: 460, idealWidth: 580, minHeight: 400, idealHeight: 540)
+        .frame(minWidth: 520, idealWidth: 620, minHeight: 580, idealHeight: 700)
         .onAppear {
             selectedAccountIDs = eligibleAccountIDs
             showsResults = store.batchCheckInProgress.map { $0.isRunning || providerID == nil } ?? false
@@ -124,7 +125,22 @@ struct BatchCheckInSheet: View {
     }
 
     private func progressContent(_ progress: BatchCheckInProgress) -> some View {
-        VStack(alignment: .leading, spacing: 12) {
+        let runningItem = progress.items.first(where: { $0.state == .running })
+        let visibleItems = progress.items.filter { $0.state != .pending }
+
+        return VStack(alignment: .leading, spacing: 12) {
+            if progress.isRunning {
+                CheckInLoadingAnimationView(
+                    videoResourceName: "api-queue-checkin",
+                    posterResourceName: "api-queue-checkin-poster",
+                    title: "YOUNG API DAY",
+                    status: "正在依次签到…",
+                    accessibilityLabel: "批量签到队列动画，账号正在依次签到"
+                )
+                .aspectRatio(16.0 / 9.0, contentMode: .fit)
+                .padding(.horizontal, 20)
+            }
+
             VStack(alignment: .leading, spacing: 8) {
                 HStack {
                     Text(progress.isCancelling ? (progress.isRunning ? "正在停止" : "任务已停止") : progress.isRunning ? "正在签到" : "签到已结束")
@@ -141,38 +157,57 @@ struct BatchCheckInSheet: View {
             }
             .padding(.horizontal, 20)
 
-            if progress.isRunning {
-                EggCheckInLoadingView()
-                    .frame(maxWidth: 340)
-                    .aspectRatio(1.92, contentMode: .fit)
-                    .frame(maxWidth: .infinity)
-                    .padding(.horizontal, 20)
+            if let runningItem {
+                VStack(alignment: .leading, spacing: 5) {
+                    Text("当前账号 · \(progress.completedCount + 1)/\(progress.items.count)")
+                        .font(.subheadline.weight(.medium))
+                    Text("\(runningItem.providerName) / \(runningItem.accountName)")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(2)
+                }
+                .accessibilityElement(children: .combine)
+                .padding(.horizontal, 20)
             }
 
-            List(progress.items) { item in
-                HStack(alignment: .top, spacing: 12) {
-                    if item.state == .running {
-                        ProgressView().controlSize(.small)
-                    } else {
-                        Image(systemName: resultSymbol(item.state))
-                            .foregroundStyle(resultColor(item.state))
+            ScrollViewReader { proxy in
+                List(visibleItems) { item in
+                    HStack(alignment: .top, spacing: 12) {
+                        if item.state == .running {
+                            ProgressView().controlSize(.small)
+                        } else {
+                            Image(systemName: resultSymbol(item.state))
+                                .foregroundStyle(resultColor(item.state))
+                        }
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(item.accountName)
+                                .fontWeight(.medium)
+                            Text(item.providerName)
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                            Text(resultDescription(item.state))
+                                .font(.caption)
+                                .foregroundStyle(resultColor(item.state))
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
                     }
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text(item.accountName)
-                            .fontWeight(.medium)
-                        Text(item.providerName)
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                        Text(resultDescription(item.state))
-                            .font(.caption)
-                            .foregroundStyle(resultColor(item.state))
-                            .fixedSize(horizontal: false, vertical: true)
+                    .padding(.vertical, 5)
+                    .id(item.id)
+                    .listRowBackground(item.state == .running ? HubTheme.accent.opacity(0.07) : Color.clear)
+                }
+                .listStyle(.inset)
+                .scrollContentBackground(.hidden)
+                .animation(reduceMotion ? nil : .easeOut(duration: 0.2), value: visibleItems)
+                .onAppear {
+                    if let runningItem { proxy.scrollTo(runningItem.id, anchor: .center) }
+                }
+                .onChange(of: runningItem?.id) { _, accountID in
+                    guard let accountID else { return }
+                    withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.2)) {
+                        proxy.scrollTo(accountID, anchor: .center)
                     }
                 }
-                .padding(.vertical, 5)
             }
-            .listStyle(.inset)
-            .scrollContentBackground(.hidden)
         }
         .frame(maxHeight: .infinity)
     }

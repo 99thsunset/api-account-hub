@@ -409,35 +409,135 @@ function confirmDelete(kind, ids) {
   showDialog({ kind, ...ids }, '确认删除', `<p>删除“${e(name)}”？</p><p class="helper">${message}</p>`, '删除');
 }
 
+function createBatchQueueAnimation() {
+  const container = document.createElement('div');
+  const video = document.createElement('video');
+  const copy = document.createElement('div');
+  const title = document.createElement('strong');
+  const status = document.createElement('span');
+  const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  container.className = 'batch-queue-animation';
+  video.src = '../assets/api-queue-checkin.mp4';
+  video.poster = '../assets/api-queue-checkin-poster.jpg';
+  video.muted = true;
+  video.loop = true;
+  video.playsInline = true;
+  video.preload = reduceMotion ? 'none' : 'auto';
+  video.setAttribute('aria-hidden', 'true');
+  title.textContent = 'YOUNG API DAY · 开放平台签到日';
+  status.textContent = '一个队列动画，账号记录逐条更新。';
+  copy.className = 'batch-queue-copy';
+  title.className = 'batch-queue-title';
+  status.className = 'batch-queue-status';
+  copy.append(title, status);
+  container.append(video, copy);
+  if (reduceMotion) video.hidden = true;
+  else video.play().catch(() => {});
+  return container;
+}
+
+function releaseBatchQueueAnimation(root) {
+  const video = root?.querySelector('video');
+  if (video) {
+    video.pause();
+    video.removeAttribute('src');
+    video.load();
+  }
+}
+
 function batchDialog(providerID) {
   const providers = providerID ? state.providers.filter((p) => p.id === providerID) : state.providers;
   const items = providers.flatMap((p) => p.accounts.map((a) => ({ p, a })));
-  showDialog({ kind: 'batchCheckIn' }, '批量签到', `<p class="muted">按顺序执行选中的账号，今日已完成的会跳过。停止会在当前账号完成后生效。</p><div class="batch-list">${items.map(({ p, a }) => `<div class="batch-item"><label><input type="checkbox" name="batchAccount" value="${a.id}" data-provider="${p.id}" checked>${e(p.name)} / ${e(a.name)}</label><span data-batch-status="${a.id}">等待执行</span></div>`).join('')}</div>`, '开始签到');
+  const rows = items.map(({ p, a }) => '<div class="batch-item">'
+    + '<label><input type="checkbox" name="batchAccount" value="' + e(a.id) + '" data-provider="' + e(p.id)
+    + '" data-provider-name="' + e(p.name) + '" data-account-name="' + e(a.name) + '" checked>'
+    + e(p.name) + ' / ' + e(a.name) + '</label>'
+    + '<span class="batch-status is-pending" data-batch-status="' + e(a.id) + '">等待执行</span></div>').join('');
+  const body = '<p class="muted">按顺序执行选中的账号，今日已完成的会跳过。停止会在当前账号完成后生效。</p>'
+    + '<section class="batch-progress-hero" id="batchProgressHero" hidden><div id="batchAnimation"></div>'
+    + '<div class="batch-progress-copy"><strong id="batchProgressTitle" aria-live="polite">准备开始</strong>'
+    + '<span id="batchProgressAccount" aria-live="polite">每完成一个账号后继续下一个。</span>'
+    + '<progress id="batchProgressMeter" value="0" max="1" aria-label="批量签到进度"></progress>'
+    + '<span id="batchProgressCount">0 / 0</span></div></section>'
+    + '<h3 id="batchRecordsHeading" class="batch-records-heading" hidden>签到记录</h3>'
+    + '<div class="batch-list">' + rows + '</div>';
+  showDialog({ kind: 'batchCheckIn' }, '批量签到', body, '开始签到');
 }
 
 async function performBatchCheckIn() {
-  const items = [...$('#dialogBody').querySelectorAll('input[name="batchAccount"]:checked')].map((v) => ({ providerID: v.dataset.provider, accountID: v.value }));
+  if (batchRunning) return;
+  const items = [...$('#dialogBody').querySelectorAll('input[name="batchAccount"]:checked')].map((v) => ({
+    providerID: v.dataset.provider,
+    providerName: v.dataset.providerName,
+    accountID: v.value,
+    accountName: v.dataset.accountName
+  }));
   if (!items.length) throw new Error('请至少选择一个账号。');
   batchRunning = true; batchStop = false;
-  $('#dialogBody').insertAdjacentHTML('afterbegin', '<div class="egg-loading egg-loading--dialog" id="batchEggLoading" role="status" aria-live="polite"><video muted loop playsinline preload="metadata" poster="../assets/egg-handoff-loading-poster.jpg"><source src="../assets/egg-handoff-loading.mp4" type="video/mp4"></video><div><strong>一代人有一代人的领鸡蛋方式</strong><span>正在交接鸡蛋…</span></div></div>');
-  setEggCheckInLoading($('#batchEggLoading'), true);
   $('#dialogSubmit').disabled = true;
   $('#dialogSubmit').textContent = '正在签到…';
   $('#editor').querySelectorAll('[data-action="closeDialog"]').forEach((v) => { v.textContent = '完成当前项后停止'; });
-  $('#dialogBody').querySelectorAll('input').forEach((v) => { v.disabled = true; });
+  const selected = new Set(items.map((item) => item.accountID));
+  $('#dialogBody').querySelectorAll('input[name="batchAccount"]').forEach((input) => {
+    input.disabled = true;
+    const row = input.closest('.batch-item');
+    const status = row.querySelector('[data-batch-status]');
+    row.hidden = true;
+    status.className = selected.has(input.value) ? 'batch-status is-pending' : 'batch-status is-skipped';
+    status.textContent = selected.has(input.value) ? '等待签到' : '未选择';
+    status.setAttribute('role', 'status');
+    status.setAttribute('aria-live', 'polite');
+  });
+  const hero = $('#batchProgressHero');
+  hero.hidden = false;
+  $('#batchRecordsHeading').hidden = false;
+  $('#batchAnimation').replaceChildren(createBatchQueueAnimation());
+  const batchList = $('.batch-list');
+  batchList.classList.add('is-progress');
+  const progressTitle = $('#batchProgressTitle');
+  const progressAccount = $('#batchProgressAccount');
+  const progressMeter = $('#batchProgressMeter');
+  const progressCount = $('#batchProgressCount');
+  progressMeter.max = items.length;
+  progressCount.textContent = '0 / ' + items.length;
+  let processedCount = 0;
   try {
-    for (const ids of items) {
+    for (let index = 0; index < items.length; index += 1) {
       if (batchStop) break;
-      const target = $(`[data-batch-status="${ids.accountID}"]`);
-      target.textContent = '正在签到…';
-      try { const result = await invoke('checkIn', ids); target.textContent = statusText[result.status] || '待确认'; }
-      catch (error) { target.textContent = error.message; }
+      const ids = items[index];
+      const statusTarget = document.querySelector('[data-batch-status="' + ids.accountID + '"]');
+      const currentRow = statusTarget.closest('.batch-item');
+      progressTitle.textContent = '正在签到 ' + (index + 1) + ' / ' + items.length;
+      progressAccount.textContent = ids.providerName + ' / ' + ids.accountName;
+      statusTarget.className = 'batch-status is-running';
+      statusTarget.textContent = '正在签到';
+      currentRow.hidden = false;
+      currentRow.classList.add('is-current');
+      batchList.scrollTo({ top: batchList.scrollHeight, behavior: 'smooth' });
+      try {
+        const result = await invoke('checkIn', { providerID: ids.providerID, accountID: ids.accountID });
+        statusTarget.textContent = statusText[result.status] || '待确认';
+        statusTarget.className = ['succeeded', 'alreadyCompleted'].includes(result.status)
+          ? 'batch-status is-complete' : 'batch-status is-warning';
+      } catch (error) {
+        statusTarget.textContent = error.message;
+        statusTarget.className = 'batch-status is-warning';
+      }
+      currentRow.classList.remove('is-current');
+      processedCount += 1;
+      progressMeter.value = processedCount;
+      progressCount.textContent = processedCount + ' / ' + items.length;
     }
   } finally {
-    setEggCheckInLoading($('#batchEggLoading'), false);
-    $('#batchEggLoading')?.remove();
+    releaseBatchQueueAnimation($('#batchAnimation'));
+    $('#batchAnimation').replaceChildren();
+    $('#batchAnimation').hidden = true;
+    const stopped = batchStop && processedCount < items.length;
+    progressTitle.textContent = stopped ? '批量签到已停止' : '批量签到完成';
+    progressAccount.textContent = '已处理 ' + processedCount + ' / ' + items.length + ' 个账号'
+      + (stopped ? '，剩余 ' + (items.length - processedCount) + ' 个未执行' : '') + '，签到记录见下方。';
     batchRunning = false;
-    $('#dialogSubmit').textContent = batchStop ? '已停止' : '已完成';
+    $('#dialogSubmit').textContent = stopped ? '已停止' : '已完成';
     $('#editor').querySelectorAll('[data-action="closeDialog"]').forEach((v) => { v.textContent = '关闭'; });
     render();
   }

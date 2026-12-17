@@ -152,8 +152,13 @@ module.exports = async function desktopSmoke({ mainWindow, browsers, store, acti
     await first.window.webContents.session.cookies.set({ url: origin, name: 'synthetic-cookie', value: 'first-account-only' });
     await bridge('saveAccount', { providerID: p.id, name: '备用测试账号', loginUsername: 'synthetic-secondary' });
     const secondAccount = store.data.providers[0].accounts[1];
-    await bridge('saveAccount', { providerID: p.id, name: '第三个布局测试账号' });
+    await bridge('saveAccount', { providerID: p.id, name: '第三个布局测试账号',
+      checkInSettings: { mode: 'page', buttonSelector: '#checkin' } });
+    const thirdAccount = store.data.providers[0].accounts[2];
     const second = await browsers.open(p.id, secondAccount.id, false);
+    const third = await browsers.open(p.id, thirdAccount.id, false);
+    await browsers.evaluate(second, "document.querySelector('#login').remove()");
+    await browsers.evaluate(third, "document.querySelector('#login').remove()");
     assert.equal((await second.window.webContents.session.cookies.get({ url: origin, name: 'synthetic-cookie' })).length, 0);
     const forbiddenIPC = await first.window.webContents.executeJavaScript("typeof window.hub === 'undefined'");
     assert.equal(forbiddenIPC, true);
@@ -248,6 +253,52 @@ module.exports = async function desktopSmoke({ mainWindow, browsers, store, acti
     await settle();
     assert.equal(await evaluate("document.querySelector('#dialogError').innerText.includes('至少选择') && !document.querySelector('#dialogSubmit').disabled"), true);
     await evaluate("document.querySelector('#editor').close()");
+    step('batch queue animation and sequential records');
+    const chooseBatchScript = "document.querySelector('[data-action=batchCheckIn]').click();"
+      + "const chosen=new Set(['" + secondAccount.id + "','" + thirdAccount.id + "']);"
+      + "document.querySelectorAll('[name=batchAccount]').forEach(v=>v.checked=chosen.has(v.value));"
+      + "document.querySelector('#editorForm').requestSubmit()";
+    await evaluate(chooseBatchScript);
+    await settle();
+    assert.equal(await evaluate("!document.querySelector('#batchProgressHero').hidden"), true);
+    assert.equal(await evaluate("document.querySelector('#batchAnimation video').getAttribute('src').endsWith('/assets/api-queue-checkin.mp4')"), true);
+    assert.equal(await evaluate("document.querySelector('#batchProgressTitle').innerText === '正在签到 1 / 2'"), true);
+    assert.equal(await evaluate("document.querySelector('#batchProgressAccount').innerText.includes('备用测试账号')"), true);
+    assert.equal(await evaluate("document.querySelectorAll('#batchAnimation video').length === 1 && document.querySelectorAll('.batch-queue-animation').length === 1"), true);
+    assert.equal(await evaluate("[...document.querySelectorAll('.batch-item')].filter(v=>!v.hidden).length === 1"), true);
+    await evaluate("document.querySelector('#batchAnimation video').load()");
+    for (let i = 0; i < 100; i++) {
+      if (await evaluate("document.querySelector('#batchAnimation video').readyState >= 2")) break;
+      await delay(50);
+    }
+    assert.equal(await evaluate("document.querySelector('#batchAnimation video').error === null && Math.abs(document.querySelector('#batchAnimation video').duration - 30) < .05"), true);
+    await capture('batch-checkin-progress.png');
+    let sawSecondAccount = false;
+    for (let i = 0; i < 160; i++) {
+      const progress = await evaluate(`({ title: document.querySelector('#batchProgressTitle').textContent,
+        visibleRows: [...document.querySelectorAll('.batch-item')].filter(v => !v.hidden).length,
+        firstStatus: document.querySelector('[data-batch-status=\"${secondAccount.id}\"]').className,
+        secondStatus: document.querySelector('[data-batch-status=\"${thirdAccount.id}\"]').className })`);
+      if (progress.title === '正在签到 2 / 2') {
+        assert.equal(progress.visibleRows, 2);
+        assert.match(progress.firstStatus, /is-complete/);
+        assert.match(progress.secondStatus, /is-running/);
+        sawSecondAccount = true;
+        break;
+      }
+      if (progress.title === '批量签到完成') break;
+      await delay(50);
+    }
+    assert.equal(sawSecondAccount, true);
+    for (let i = 0; i < 160; i++) {
+      if (await evaluate("document.querySelector('#dialogSubmit').textContent === '已完成'")) break;
+      await delay(100);
+    }
+    assert.equal(await evaluate("document.querySelector('#batchProgressTitle').textContent === '批量签到完成'"), true);
+    assert.equal(await evaluate("document.querySelector('#batchProgressCount').textContent === '2 / 2'"), true);
+    assert.equal(await evaluate("document.querySelectorAll('.batch-item:not([hidden])').length === 2 && document.querySelectorAll('.batch-status.is-complete').length === 2"), true);
+    assert.equal(submissions, 3);
+    await evaluate("document.querySelector('#editor').close()");
     const communitySite = store.state().communitySites[0];
     await evaluate("document.querySelector('[data-action=dashboard]').click()");
     await settle();
@@ -291,7 +342,7 @@ module.exports = async function desktopSmoke({ mainWindow, browsers, store, acti
     console.log('SMOKE_RESULT', JSON.stringify({ ipcCRUD: true, rendererIsolation: true, portalIsolation: true, accountCookieIsolation: true,
       originAutofillManualSubmit: true, authenticatedPortalSync: true, readOnlyBalanceProbe: true,
       singleCheckInSubmission: true, keyForm: true, balanceProbeSettings: true,
-      compactLayout: true, emptyBatchRecoverable: true, communitySiteDirectory: true, quickProviderCreation: true,
+      compactLayout: true, emptyBatchRecoverable: true, batchSequentialProgress: true, communitySiteDirectory: true, quickProviderCreation: true,
       sixSecondVideoPlayback: true, concurrentCheckInLoading: true, safeAnnouncementRendering: true, vpnGuidance: true,
       runtime: process.platform, screenshotDirectory: directory }));
   } finally { server.closeAllConnections(); await new Promise((resolve) => server.close(resolve)); }

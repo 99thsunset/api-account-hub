@@ -62,6 +62,8 @@ for resource in \
     PortalAnnouncements.js \
     egg-handoff-loading.mp4 \
     egg-handoff-loading-poster.jpg \
+    api-queue-checkin.mp4 \
+    api-queue-checkin-poster.jpg \
     egg-loading-credits.txt; do
     cp "$project_root/Sources/APIAccountHub/Resources/$resource" "$resource_directory/$resource"
     cmp "$project_root/Sources/APIAccountHub/Resources/$resource" "$resource_directory/$resource"
