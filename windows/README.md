@@ -4,11 +4,11 @@
 
 ## 使用
 
-解压 `APIAccountHub-1.2.1-windows-x64.zip` 到固定目录，然后运行 `APIAccountHub.exe`。请保留同一目录内的全部运行时文件，不能单独复制 EXE。便携版会在启动后及每 12 小时检查更新；发现新版本时会提示，可继续使用当前版本；更新时需退出应用、替换整个文件夹后重新启动。
+解压 `APIAccountHub-1.2.3-windows-x64.zip` 到固定目录，然后运行 `APIAccountHub.exe`。请保留同一目录内的全部运行时文件，不能单独复制 EXE。便携版会在启动后及每 12 小时检查更新；发现新版本时会提示，可继续使用当前版本；更新时需退出应用、替换整个文件夹后重新启动。
 
-从 [v1.2.1 统一 Release](https://github.com/99thsunset/api-account-hub/releases/tag/v1.2.1) 下载 Windows 安装包或便携 ZIP；同一 Release 包含 macOS arm64 应用和 Sparkle appcast。仍在运行 v0.1.x 的客户端可通过 [Windows v1.2.0 兼容更新](https://github.com/99thsunset/api-account-hub/releases/tag/windows-v1.2.0)自动升级。安装版会在启动时、每 12 小时及电脑唤醒后检查稳定版更新。
+从 [v1.2.3 统一 Release](https://github.com/99thsunset/api-account-hub/releases/tag/v1.2.3) 下载 Windows 安装包或便携 ZIP；同一 Release 包含 macOS arm64 应用和 Sparkle appcast。仍在运行 v0.1.x 的客户端可通过 [Windows v1.2.0 兼容更新](https://github.com/99thsunset/api-account-hub/releases/tag/windows-v1.2.0)自动升级。安装版会在启动时、每 12 小时及电脑唤醒后检查稳定版更新。
 
-v0.1.1 及更早版本未包含强制更新门禁，因此不能通过服务端远程锁定这些旧客户端；首次升级到 v0.1.2 仍须在旧版更新提示中完成安装。已发布的旧版更新器保留其原有更新行为；v1.2.1 及之后的 Windows 新版本提供可选更新。便携版始终需要用户手动下载 ZIP 并替换整个应用目录。
+v0.1.1 及更早版本未包含强制更新门禁，因此不能通过服务端远程锁定这些旧客户端；首次升级到 v0.1.2 仍须在旧版更新提示中完成安装。已发布的旧版更新器保留其原有更新行为；v1.2.3 及之后的 Windows 新版本提供可选更新。便携版始终需要用户手动下载 ZIP 并替换整个应用目录。
 
 Windows 安装包目前未进行 Authenticode 代码签名。自动更新通过 HTTPS 获取固定 GitHub 仓库的 Release 元数据，并校验安装包 SHA-512；首次下载或运行安装程序时，Windows 仍可能显示来源提示。
 
@@ -74,7 +74,7 @@ npm run build:win
 
 `npm run smoke` 使用临时资料和本机合成门户，验证主窗口 IPC、账号 Cookie 隔离、登录填写、同步、单次签到、批量余额探测、工作台单行统计、公益站卡片密度及宽窄窗口布局；不会读取已有 macOS 或 Windows 账号资料。Windows 上还使用真实 DPAPI 本地存储，macOS 上使用测试凭据适配器以避免访问系统钥匙串。
 
-`build:win` 输出 `dist/APIAccountHub-1.2.1-windows-x64.zip`，可以从 macOS 交叉构建。macOS 上可用 `node scripts/verify-package.cjs --portable-only` 校验便携包；Windows 上还可生成带更新元数据的 NSIS 安装包：
+`build:win` 输出 `dist/APIAccountHub-1.2.3-windows-x64.zip`，可以从 macOS 交叉构建。macOS 上可用 `node scripts/verify-package.cjs --portable-only` 校验便携包；Windows 上还可生成带更新元数据的 NSIS 安装包：
 
 ```powershell
 npm run build:installer
