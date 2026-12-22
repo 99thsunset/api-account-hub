@@ -312,7 +312,7 @@ module.exports = async function desktopSmoke({ mainWindow, browsers, store, acti
     await evaluate("document.querySelector('[data-action=communitySites]').click()");
     await settle();
     assert.equal(await evaluate("document.querySelector('main h1').innerText === '公益站目录'"), true);
-    assert.equal(await evaluate("document.querySelectorAll('.community-site').length === 4"), true);
+    assert.equal(await evaluate("document.querySelectorAll('.community-site').length === 6"), true);
     assert.equal(await evaluate("getComputedStyle(document.querySelector('.community-sites')).gridTemplateColumns.split(' ').length === 2"), true);
     assert.equal(await evaluate("getComputedStyle(document.querySelector('.community-site')).paddingTop === '13px'"), true);
     assert.equal(await evaluate("document.querySelector('.community-site').getBoundingClientRect().height < 155"), true);
