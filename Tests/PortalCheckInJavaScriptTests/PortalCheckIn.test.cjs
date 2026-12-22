@@ -417,11 +417,19 @@ test('Turnstile requires the webpage before any submission', async () => {
     const { api, calls } = harness({
         'GET /api/user/checkin': newAPIStatus(),
         'GET /api/status': { status: 200, body: { success: true, data: { turnstile_check: true } } }
-    });
+    }, {}, 'https://aiapi.52pojie.xyz');
     const result = await api.background('');
     assert.equal(result.status, 'needsVerification');
     assert.equal(result.allowPageFallback, true);
     assert.equal(calls.some((call) => call.method === 'POST'), false);
+});
+
+test('Jarvis has no confirmed daily check-in contract and is not sent speculative writes', async () => {
+    const { api, calls } = harness({}, {}, 'https://jarvisai.to');
+    const result = await api.background('');
+    assert.equal(result.status, 'unsupported');
+    assert.equal(calls.some((call) => call.method === 'POST'), false);
+    assert.equal(calls.every((call) => call.method === 'GET'), true);
 });
 
 test('an uncertain submission is checked with GET and never replayed', async () => {

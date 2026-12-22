@@ -166,7 +166,7 @@ struct PortalLoginSheet: View {
         .overlay(alignment: .top) {
             if !browser.isReady, !browser.isLoading {
                 Text(canFillCredentials
-                    ? "登录页面加载后会自动填入已保存的账号密码，不会自动提交。"
+                    ? (account.autoLoginEnabled ? "登录页会尝试填入凭据；受支持站点在手动完成协议和验证后可自动登录。" : "登录页面加载后会自动填入已保存的账号密码，不会自动提交。")
                     : "请先在账号资料中保存登录账号和密码。")
                     .font(.caption)
                     .foregroundStyle(.secondary)

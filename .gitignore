@@ -13,6 +13,7 @@ __pycache__/
 windows/node_modules/
 windows/dist/
 windows/assets/PortalCheckIn.js
+windows/assets/PortalLogin.js
 windows/assets/AgentRouterGitHubLogin.js
 windows/assets/PortalAnnouncements.js
 windows/assets/egg-handoff-loading.mp4

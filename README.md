@@ -2,13 +2,13 @@
 
 一个本地 macOS 桌面工具，用来整理 API 中转站、多个登录账号及其 API Key。
 
-macOS 下载：[v1.2.3 应用包](https://github.com/99thsunset/api-account-hub/releases/download/v1.2.3/APIAccountHub-1.2.3-arm64.zip) · [Windows 安装包](https://github.com/99thsunset/api-account-hub/releases/download/v1.2.3/APIAccountHub-1.2.3-windows-x64-setup.exe) · [Windows 便携 ZIP](https://github.com/99thsunset/api-account-hub/releases/download/v1.2.3/APIAccountHub-1.2.3-windows-x64.zip) · [v1.2.3 统一版本说明](https://github.com/99thsunset/api-account-hub/releases/tag/v1.2.3)。需要 Apple Silicon Mac 与 macOS 14 或更新版本。
+macOS 下载：[v1.2.4 应用包](https://github.com/99thsunset/api-account-hub/releases/download/v1.2.4/APIAccountHub-1.2.4-arm64.zip) · [Windows 安装包](https://github.com/99thsunset/api-account-hub/releases/download/v1.2.4/APIAccountHub-1.2.4-windows-x64-setup.exe) · [Windows 便携 ZIP](https://github.com/99thsunset/api-account-hub/releases/download/v1.2.4/APIAccountHub-1.2.4-windows-x64.zip) · [v1.2.4 统一版本说明](https://github.com/99thsunset/api-account-hub/releases/tag/v1.2.4)。需要 Apple Silicon Mac 与 macOS 14 或更新版本。
 
 批量签到期间只显示一个循环播放的队列动画；下方账号记录按签到顺序逐项出现，显示当前账号与结果，任务结束后动画停止。
 
-Windows 10 / 11 64 位版本位于 [`windows/`](windows/README.md)，使用独立的 Electron 应用，支持多站点、多账号、多 Key、网页登录同步、签到和加密备份迁移。构建便携版使用 `cd windows && npm ci && npm run build:win`，默认产物为 `windows/dist/APIAccountHub-1.2.3-windows-x64.zip`；解压全部文件后运行 `APIAccountHub.exe`。两个平台可通过 `.iapibackup` 加密备份交换资料，网页登录会话需要重新登录。
+Windows 10 / 11 64 位版本位于 [`windows/`](windows/README.md)，使用独立的 Electron 应用，支持多站点、多账号、多 Key、网页登录同步、签到和加密备份迁移。构建便携版使用 `cd windows && npm ci && npm run build:win`，默认产物为 `windows/dist/APIAccountHub-1.2.4-windows-x64.zip`；解压全部文件后运行 `APIAccountHub.exe`。两个平台可通过 `.iapibackup` 加密备份交换资料，网页登录会话需要重新登录。
 
-Windows 下载：[v1.2.3 安装包](https://github.com/99thsunset/api-account-hub/releases/download/v1.2.3/APIAccountHub-1.2.3-windows-x64-setup.exe) · [便携 ZIP](https://github.com/99thsunset/api-account-hub/releases/download/v1.2.3/APIAccountHub-1.2.3-windows-x64.zip)。Windows 安装版启动时、每 12 小时及唤醒后检查更新，新版更新提示为可选。旧版 Windows 更新器只识别 `windows-v` 标签，因此 v0.1.x 到 v1.2.0 通过 [兼容更新](https://github.com/99thsunset/api-account-hub/releases/tag/windows-v1.2.0)完成首次升级。v1.2.0 及之后使用新版更新器，可直接检查共用 `v` 标签版本。两个平台的正式安装包、macOS appcast 与校验文件位于同一个 GitHub Release。
+Windows 下载：[v1.2.4 安装包](https://github.com/99thsunset/api-account-hub/releases/download/v1.2.4/APIAccountHub-1.2.4-windows-x64-setup.exe) · [便携 ZIP](https://github.com/99thsunset/api-account-hub/releases/download/v1.2.4/APIAccountHub-1.2.4-windows-x64.zip)。Windows 安装版启动时、每 12 小时及唤醒后检查更新，新版更新提示为可选。旧版 Windows 更新器只识别 `windows-v` 标签，因此 v0.1.x 到 v1.2.0 通过 [兼容更新](https://github.com/99thsunset/api-account-hub/releases/tag/windows-v1.2.0)完成首次升级。v1.2.0 及之后使用新版更新器，可直接检查共用 `v` 标签版本。两个平台的正式安装包、macOS appcast 与校验文件位于同一个 GitHub Release。
 
 ## 运行
 
@@ -24,13 +24,13 @@ swift run APIAccountHub
 sh scripts/build-app.sh
 ```
 
-应用包会生成在 `build/API账号聚合.app`。默认版本为 1.2.3（构建号 17），发布构建可设置 `APP_VERSION` 和 `APP_BUILD`；需要指定本机 SDK 时可设置 `MACOS_SDK_PATH`。
+应用包会生成在 `build/API账号聚合.app`。默认版本为 1.2.4（构建号 18），发布构建可设置 `APP_VERSION` 和 `APP_BUILD`；需要指定本机 SDK 时可设置 `MACOS_SDK_PATH`。
 
 ## 在线更新与发布
 
 应用内置 Sparkle 2.10.1，默认每天检查 GitHub Releases 的签名 appcast。也可从应用菜单或 macOS“设置”的“软件更新”中手动检查。下载更新后，Sparkle 会显示发行说明并在用户确认后安装。更新使用独立 Ed25519 密钥签名，并要求签名 appcast、验证下载包和匹配应用 Bundle ID。
 
-v1.1.3 发布时标记为 Sparkle 关键更新，不提供“跳过此版本”，旧版仍可选择稍后安装。此标记不会远程锁定旧版客户端；Windows 的应用功能门禁由独立更新器实现。v1.2.3 不添加关键更新标记，继续沿用稳定版更新通道。
+v1.1.3 发布时标记为 Sparkle 关键更新，不提供“跳过此版本”，旧版仍可选择稍后安装。此标记不会远程锁定旧版客户端；Windows 的应用功能门禁由独立更新器实现。v1.2.4 不添加关键更新标记，继续沿用稳定版更新通道。
 
 早期尚未内置 Sparkle 的版本不能在线更新。首次升级到带更新器的版本需要从 GitHub Releases 手动下载一次，之后即可在线检查和安装新版本。
 
@@ -54,16 +54,16 @@ Sparkle 私钥保存在该仓库的 Actions Secret `SPARKLE_EDDSA_PRIVATE_KEY` �
 - 签到期间播放 6 秒三维交接特写，并显示“一代人有一代人的领鸡蛋方式”。完成即停止；开启减少动态效果时使用静态画面。
 - 工作台汇总站点公告：启动时拉取，运行期间每 30 分钟检查刷新，也可手动刷新。支持同源公告接口并复用网页登录会话；失败保留上次成功内容，未适配接口会明确提示。
 - OpenMinds 公益站提供同网络领取限制指引和 VPN 设置入口；第三方 VPN 请在对应客户端中断开后重试。
-- 工作台提供在线公益站目录（星驰 API、AgentRouter、APIfuli、OpenMinds）入口，支持刷新、复制邀请入口或 API 地址，以及一键创建中转站。目录从公开 JSON 更新并在本机缓存，日常增删改目录无需应用发版；地址在目录界面隐藏，复制后粘贴查看。
+- 工作台提供在线公益站目录（星驰 API、AgentRouter、APIfuli、OpenMinds、吾爱破解-aiAPI、贾维斯公益站）入口，支持刷新、复制邀请入口或 API 地址，以及一键创建中转站。目录从公开 JSON 更新并在本机缓存，日常增删改目录无需应用发版；地址在目录界面隐藏，复制后粘贴查看。
 - 中转站顶部蓝色区域集中显示 API 地址、官网、复制和账号登录入口。余额及合计四舍五入显示整数，原始余额、汇总计算和导出保留完整精度。
 - 添加、编辑和删除多个中转站，每个中转站维护一个官网地址和一个 API 请求地址。
 - 在每个中转站下创建多个账号，维护账号名称、登录账号和登录密码。
-- 每个账号可复制登录账号和登录密码。选择账号打开官网后，登录页面会尝试自动填入已保存的凭据；也可手动重新填入，不会自动提交表单。
+- 每个账号可复制登录账号和登录密码。选择账号打开官网后，登录页面会等待输入框可用再填入已保存凭据；自动提交默认关闭。吾爱破解-aiAPI 和贾维斯公益站可按账号开启自动登录，但不会替用户勾选服务协议或绕过 CAPTCHA、Turnstile。
 - 每个账号可在独立的应用内浏览器会话登录服务商官网，账号之间的 Cookie 与站点存储相互隔离。
 - 为每个账号添加多个具名 API Key，支持编辑、启用、停用、复制和删除。
 - 账号列表以紧凑卡片呈现，可展开查看登录资料、API Key、余额和模型目录，并可直接网页登录或添加 Key。
 - 可在“设置 → 余额探测”统一开启或关闭定时余额探测，默认每 24 小时一次，可选 6、12、24、48、72 或 168 小时。探测复用各账号独立的官网登录会话，只更新余额；失败后每小时重试。应用退出或 Mac 休眠时暂停，重新启动或唤醒后补查。探测周期和账号结果包含在加密备份及全部信息 JSON 中。
-- 每个账号可立即签到或开启每日自动签到，支持自动选择、网页点击和后台接口三种方式，卡片与详情中显示签到结果。已知接口适配 New API、星驰 API、Sub2API Pro、APIfuli 和 OpenMinds。AgentRouter 可按账号启用自动 GitHub 重新登录，先退出 AgentRouter，再通过站点登录页进入 GitHub OAuth；可选保存 GitHub TOTP Base32 密钥以自动填写 Google Authenticator 验证码。遇到额外验证或授权确认时会暂停并提示手动完成。每日自动签到默认关闭，开启后默认每天 09:00 按系统时区执行，时间可修改。
+- 每个账号可立即签到或开启每日自动签到，支持自动选择、网页点击和后台接口三种方式，卡片与详情中显示签到结果。已知接口适配 New API（包括吾爱破解-aiAPI）、星驰 API、Sub2API Pro、APIfuli 和 OpenMinds。贾维斯公益站目前没有已确认的签到接口，应用不会猜测并发送写请求；仍可使用网页按钮识别或配置明确的页面路径/选择器，找不到签到入口时会报告不支持。吾爱破解-aiAPI 开启 Turnstile 时仍需人工完成页面验证。AgentRouter 可按账号启用自动 GitHub 重新登录，先退出 AgentRouter，再通过站点登录页进入 GitHub OAuth；可选保存 GitHub TOTP Base32 密钥以自动填写 Google Authenticator 验证码。遇到额外验证或授权确认时会暂停并提示手动完成。每日自动签到默认关闭，开启后默认每天 09:00 按系统时区执行，时间可修改。
 - 签到状态会区分站点未开放、接口未识别、登录失效、需要人工验证和结果待确认。网页登录同步后会显示检测到的 New API / One API 或 Sub2API 接口特征，以及成功读取的 Key、余额和站点模型能力；特征识别不代表所有平台部署均使用相同接口。
 - 工作台和站点账号区提供“批量签到”，可勾选跨站点或当前站点的账号，按顺序执行、查看逐项结果并中途停止。已完成今日签到的账号会自动跳过。
 - 从详情页打开服务商官网，复制账号、登录密码、API 地址或 API Key。
@@ -85,7 +85,7 @@ Sparkle 私钥保存在该仓库的 Actions Secret `SPARKLE_EDDSA_PRIVATE_KEY` �
 
 ## 本地数据与密钥
 
-中转站名称、官网地址、API 请求地址、可选同步接口设置、账号名称、登录账号和 Key 标签保存在 `~/Library/Application Support/APIAccountHub/providers.json`。公益站目录从公开仓库的 `community-sites.json` 读取，最近一次有效结果缓存在 macOS 用户默认设置中；旧版本创建的 `community-sites.json` 文件会保留但不再读取。登录密码、GitHub 密码、TOTP 密钥和 API Key 实际值保存在 `~/Library/Application Support/APIAccountHub/Credentials/credentials.json`，该目录权限为 `700`，文件权限为 `600`。这些凭据未加密，同一 macOS 用户运行的其他程序仍可能读取，建议开启 FileVault。加密备份使用独立密码保护，不会改变日常凭据文件的存储格式。AgentRouter 登录模块只会在精确的 `https://github.com` 页面填入为该账号保存的 GitHub 凭据；普通服务商网页登录仍只填入登记官网同源的可见输入框，不会自动提交。
+中转站名称、官网地址、API 请求地址、可选同步接口设置、账号名称、登录账号、自动登录开关和 Key 标签保存在 `~/Library/Application Support/APIAccountHub/providers.json`。公益站目录从公开仓库的 `community-sites.json` 读取，最近一次有效结果缓存在 macOS 用户默认设置中；旧版本创建的 `community-sites.json` 文件会保留但不再读取。登录密码、GitHub 密码、TOTP 密钥和 API Key 实际值保存在 `~/Library/Application Support/APIAccountHub/Credentials/credentials.json`，该目录权限为 `700`，文件权限为 `600`。这些凭据未加密，同一 macOS 用户运行的其他程序仍可能读取，建议开启 FileVault。加密备份使用独立密码保护，不会改变日常凭据文件的存储格式。AgentRouter 登录模块只会在精确的 `https://github.com` 页面填入为该账号保存的 GitHub 凭据；普通服务商网页登录仅对吾爱破解-aiAPI 和贾维斯公益站支持显式启用的自动提交，且不会自动处理服务协议或人机验证。
 
 应用不会读取或修改 macOS 钥匙串。升级前保存在钥匙串中的登录密码和 API Key 不会自动载入，请在账号资料和 API Key 编辑界面重新保存。原钥匙串条目会保留。
 

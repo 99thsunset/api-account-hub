@@ -83,10 +83,17 @@ test('公益站目录由软件预置，用户不能添加或删除且仍可快�
   t.after(() => fs.rmSync(directory, { recursive: true, force: true }));
   const store = new Store(directory, vault());
   const sites = store.state().communitySites;
-  assert.equal(sites.length, 4);
+  assert.equal(sites.length, 6);
   const site = sites[0];
   assert.equal(site.invitationURL, 'https://xingchiapi.com/');
   assert.equal(site.apiBaseURL, 'https://api.xingchiapi.com');
+  assert.deepEqual(sites.slice(-2).map(({ name, invitationURL, apiBaseURL }) => ({ name, invitationURL, apiBaseURL })), [
+    { name: '吾爱破解-aiAPI', invitationURL: 'https://aiapi.52pojie.xyz/sign-up?aff=CYIQ', apiBaseURL: 'https://aiapi.52pojie.xyz/v1' },
+    { name: '贾维斯公益站', invitationURL: 'https://jarvisai.to/register?aff=U2PFGCFY7TPZ', apiBaseURL: 'https://jarvisai.to/v1' }
+  ]);
+  const publicCatalog = JSON.parse(fs.readFileSync(path.join(__dirname, '../../community-sites.json'), 'utf8'));
+  assert.deepEqual(publicCatalog.sites.slice(-2), sites.slice(-2).map(({ id, name, invitationURL, apiBaseURL }) =>
+    ({ id, name, invitationURL, apiBaseURL })));
   assert.throws(() => store.mutate('saveCommunitySite', { invitationURL: 'https://user:pass@community.example/join',
     apiBaseURL: 'https://api.community.example/v1' }), /不支持/);
   assert.throws(() => store.mutate('deleteCommunitySite', { communitySiteID: site.id }), /不支持/);
@@ -98,8 +105,24 @@ test('公益站目录由软件预置，用户不能添加或删除且仍可快�
   assert.deepEqual(created.providers[0].accounts, []);
   assert.deepEqual(new Store(directory, store.vault).state().communitySites, sites);
 
-  assert.equal(store.state().communitySites.length, 4);
+  assert.equal(store.state().communitySites.length, 6);
   assert.equal(store.state().providers.length, 1);
+});
+
+test('自动登录配置按账号保存并对旧资料默认关闭', (t) => {
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'iapi-auto-login-test-'));
+  t.after(() => fs.rmSync(directory, { recursive: true, force: true }));
+  const store = new Store(directory, vault());
+  const provider = store.mutate('saveProvider', { name: '吾爱破解-aiAPI',
+    websiteURL: 'https://aiapi.52pojie.xyz', baseURL: 'https://aiapi.52pojie.xyz/v1' }).providers[0];
+  const added = store.mutate('saveAccount', { providerID: provider.id, name: '账号一', loginUsername: 'synthetic-user',
+    autoLoginEnabled: true });
+  assert.equal(added.providers[0].accounts[0].autoLoginEnabled, true);
+  const updated = store.mutate('saveAccount', { providerID: provider.id, accountID: added.providers[0].accounts[0].id,
+    name: '账号一', loginUsername: 'synthetic-user', autoLoginEnabled: false });
+  assert.equal(updated.providers[0].accounts[0].autoLoginEnabled, false);
+  const restored = d.normalizeSnapshot({ version: 1, providers: [{ ...provider, accounts: [{ id: d.uuid(), name: '旧账号', keys: [] }] }], credentials: [] });
+  assert.equal(restored.providers[0].accounts[0].autoLoginEnabled, false);
 });
 
 test('公益站邀请链接接受查询参数但限定 HTTP 与 HTTPS', () => {
@@ -302,6 +325,20 @@ test('New API 的 token 列表补一次 sk-，自定义 Key 接口保持实际�
   assert.equal(parser.parse('keys', body, {}, false, { endpoint: '/api/token/?p=1' })[0].secret, 'sk-test-token');
   assert.equal(parser.parse('keys', body, {}, false, { endpoint: '/api/v1/keys' })[0].secret, 'test-token');
   assert.equal(parser.normalizeSecret(' sk-test-token\n', true), 'sk-test-token');
+});
+
+test('Jarvis 兼容接口响应可同步 Key、账户余额和模型目录', () => {
+  const settings = d.syncSettings();
+  const keys = parser.parse('keys', { code: 0, data: [{ name: '主要', key: 'synthetic-portal-key' }] }, settings, false,
+    { endpoint: '/api/v1/keys' });
+  const balance = parser.parse('balance', { code: 0, data: { balance: 12.5, currency: 'USD' } }, settings, false,
+    { endpoint: '/api/v1/user/profile' });
+  const models = parser.parse('models', { code: 0, data: { groups: [{ models: [{ id: 'model-one' }] }] } }, settings, false,
+    { endpoint: '/api/v1/model-plaza' });
+
+  assert.deepEqual(keys.map(({ name, secret }) => ({ name, secret })), [{ name: '主要', secret: 'synthetic-portal-key' }]);
+  assert.deepEqual(balance, { value: '12.5', unit: 'USD' });
+  assert.deepEqual(models, ['model-one']);
 });
 
 test('同步更新原 Key 并合并前缀重复项，重复同步不添加，账号之间相互独立', (t) => {

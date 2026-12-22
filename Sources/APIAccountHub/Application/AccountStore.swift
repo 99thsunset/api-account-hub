@@ -1119,6 +1119,7 @@ final class AccountStore: ObservableObject {
         name: String,
         loginUsername: String?,
         loginPassword: String?,
+        autoLoginEnabled: Bool = false,
         agentRouterGitHubSettings: AgentRouterGitHubSettings? = nil,
         githubPassword: String? = nil,
         githubTOTPSecret: String? = nil
@@ -1134,6 +1135,7 @@ final class AccountStore: ObservableObject {
         let account = ProviderAccount(
             name: cleanName,
             loginUsername: cleanUsername,
+            autoLoginEnabled: autoLoginEnabled,
             agentRouterGitHubSettings: settings
         )
         let password = loginPassword.flatMap { $0.isEmpty ? nil : $0 }
@@ -1175,6 +1177,7 @@ final class AccountStore: ObservableObject {
         loginUsername: String?,
         loginPassword: String? = nil,
         clearLoginPassword: Bool = false,
+        autoLoginEnabled: Bool? = nil,
         agentRouterGitHubSettings: AgentRouterGitHubSettings? = nil,
         githubPassword: String? = nil,
         githubTOTPSecret: String? = nil,
@@ -1225,6 +1228,9 @@ final class AccountStore: ObservableObject {
         var updatedProviders = providers
         updatedProviders[providerIndex].accounts[accountIndex].name = cleanName
         updatedProviders[providerIndex].accounts[accountIndex].loginUsername = cleanUsername
+        if let autoLoginEnabled {
+            updatedProviders[providerIndex].accounts[accountIndex].autoLoginEnabled = autoLoginEnabled
+        }
         if agentRouterGitHubSettings != nil {
             updatedProviders[providerIndex].accounts[accountIndex].agentRouterGitHubSettings = settings
         }
@@ -1542,7 +1548,9 @@ final class AccountStore: ObservableObject {
             using: webView,
             websiteURL: credentials.websiteURL,
             username: credentials.username,
-            password: credentials.password
+            password: credentials.password,
+            autoSubmit: providers.first(where: { $0.id == providerID })?
+                .accounts.first(where: { $0.id == accountID })?.autoLoginEnabled == true
         )
     }
 

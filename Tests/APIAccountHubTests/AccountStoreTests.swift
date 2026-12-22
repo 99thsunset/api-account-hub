@@ -72,6 +72,32 @@ final class AccountStoreTests: XCTestCase {
     }
 
     @MainActor
+    func testAccountAutoLoginDefaultsOffAndPersistsAsAnAccountSetting() throws {
+        let store = AccountStore(metadataStore: MemoryMetadataStore(), secretVault: MemorySecretVault())
+        let providerID = try store.addProvider(
+            name: "吾爱破解-aiAPI",
+            baseURL: "https://aiapi.52pojie.xyz/v1",
+            websiteURL: "https://aiapi.52pojie.xyz"
+        )
+        let accountID = try store.addAccount(
+            providerID: providerID,
+            name: "测试账号",
+            loginUsername: "synthetic-user",
+            loginPassword: nil
+        )
+        XCTAssertEqual(store.providers.first?.accounts.first?.autoLoginEnabled, false)
+
+        try store.updateAccount(
+            providerID: providerID,
+            accountID: accountID,
+            name: "测试账号",
+            loginUsername: "synthetic-user",
+            autoLoginEnabled: true
+        )
+        XCTAssertEqual(store.providers.first?.accounts.first?.autoLoginEnabled, true)
+    }
+
+    @MainActor
     func testBuiltInCommunitySiteCatalogCreatesProviderWithoutChangingCatalog() throws {
         let metadata = MemoryMetadataStore()
         let store = AccountStore(
@@ -85,7 +111,9 @@ final class AccountStoreTests: XCTestCase {
             "https://xingchiapi.com/",
             "https://agentrouter.org/",
             "https://apifuli.com/",
-            "https://openminds.one/"
+            "https://openminds.one/",
+            "https://aiapi.52pojie.xyz/sign-up?aff=CYIQ",
+            "https://jarvisai.to/register?aff=U2PFGCFY7TPZ"
         ])
         let site = try XCTUnwrap(store.communitySites.first)
 

@@ -175,6 +175,7 @@ class Store {
           const account = a ?? { id: d.uuid(), createdAt: d.now(), keys: [], syncedModels: [] };
           account.name = d.text(input.name, '账号名称');
           account.loginUsername = d.text(input.loginUsername, '登录账号', 1000, true);
+          account.autoLoginEnabled = input.autoLoginEnabled === true;
           if (input.checkInSettings) account.checkInSettings = d.checkInSettings(input.checkInSettings);
           if (input.agentRouterGitHubSettings) account.agentRouterGitHubSettings = {
             isEnabled: input.agentRouterGitHubSettings.isEnabled === true,

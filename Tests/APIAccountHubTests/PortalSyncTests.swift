@@ -55,6 +55,31 @@ final class PortalSyncTests: XCTestCase {
         XCTAssertEqual(RemoteAPIKey.normalizedSecret(" sk-test-token\n", usesNewAPITokenFormat: true), "sk-test-token")
     }
 
+    func testJarvisCompatibleCapturedEndpointsSyncKeysBalanceAndModels() {
+        let payload = PortalSyncService.automaticPayload(from: [
+            "keys.captured.000": BrowserResponse(
+                status: 200,
+                body: #"{"code":0,"data":[{"name":"主要","key":"synthetic-portal-key"}]}"#,
+                path: "/api/v1/keys"
+            ),
+            "balance.captured-profile.000": BrowserResponse(
+                status: 200,
+                body: #"{"code":0,"data":{"balance":12.5,"currency":"USD"}}"#,
+                path: "/api/v1/user/profile"
+            ),
+            "models.captured.000": BrowserResponse(
+                status: 200,
+                body: #"{"code":0,"data":{"groups":[{"models":[{"id":"model-one"}]}]}}"#,
+                path: "/api/v1/model-plaza"
+            )
+        ], discoveredManagementPages: [])
+
+        XCTAssertEqual(payload.keys?.first?.secret, "synthetic-portal-key")
+        XCTAssertEqual(payload.balance?.value, "12.5")
+        XCTAssertEqual(payload.balance?.unit, "USD")
+        XCTAssertEqual(payload.models, ["model-one"])
+    }
+
     func testSyncUpdatesExistingManualKeyAndMergesPrefixDuplicates() throws {
         let metadata = SyncMetadataStore()
         let vault = SyncSecretVault()

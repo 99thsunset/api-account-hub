@@ -119,6 +119,7 @@ struct ProviderAccount: Identifiable, Codable, Equatable, Sendable {
     var id: UUID
     var name: String
     var loginUsername: String?
+    var autoLoginEnabled: Bool
     var keys: [APIKeyEntry]
     var balance: String?
     var balanceUnit: String?
@@ -134,6 +135,7 @@ struct ProviderAccount: Identifiable, Codable, Equatable, Sendable {
         id: UUID = UUID(),
         name: String,
         loginUsername: String? = nil,
+        autoLoginEnabled: Bool = false,
         keys: [APIKeyEntry] = [],
         balance: String? = nil,
         balanceUnit: String? = nil,
@@ -148,6 +150,7 @@ struct ProviderAccount: Identifiable, Codable, Equatable, Sendable {
         self.id = id
         self.name = name
         self.loginUsername = loginUsername
+        self.autoLoginEnabled = autoLoginEnabled
         self.keys = keys
         self.balance = balance
         self.balanceUnit = balanceUnit
@@ -164,6 +167,7 @@ struct ProviderAccount: Identifiable, Codable, Equatable, Sendable {
         case id
         case name
         case loginUsername
+        case autoLoginEnabled
         case keys
         case balance
         case balanceUnit
@@ -181,6 +185,7 @@ struct ProviderAccount: Identifiable, Codable, Equatable, Sendable {
         id = try container.decode(UUID.self, forKey: .id)
         name = try container.decode(String.self, forKey: .name)
         loginUsername = try container.decodeIfPresent(String.self, forKey: .loginUsername)
+        autoLoginEnabled = try container.decodeIfPresent(Bool.self, forKey: .autoLoginEnabled) ?? false
         keys = try container.decodeIfPresent([APIKeyEntry].self, forKey: .keys) ?? []
         balance = try container.decodeIfPresent(String.self, forKey: .balance)
         balanceUnit = try container.decodeIfPresent(String.self, forKey: .balanceUnit)

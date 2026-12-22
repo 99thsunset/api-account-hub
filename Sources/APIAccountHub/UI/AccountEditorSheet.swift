@@ -5,6 +5,7 @@ struct AccountEditorDraft {
     var loginUsername: String
     var loginPassword: String?
     var clearLoginPassword: Bool
+    var autoLoginEnabled: Bool
     var agentRouterGitHubSettings: AgentRouterGitHubSettings?
     var githubPassword: String?
     var githubTOTPSecret: String?
@@ -15,6 +16,7 @@ struct AccountEditorDraft {
 struct AccountEditorSheet: View {
     let existingAccount: ProviderAccount?
     let hasSavedPassword: Bool
+    let supportsAutoLoginSubmission: Bool
     let isAgentRouterProvider: Bool
     let hasSavedGitHubPassword: Bool
     let hasSavedGitHubTOTPSecret: Bool
@@ -25,6 +27,7 @@ struct AccountEditorSheet: View {
     @State private var loginUsername: String
     @State private var loginPassword = ""
     @State private var clearsLoginPassword = false
+    @State private var autoLoginEnabled: Bool
     @State private var isGitHubLoginEnabled: Bool
     @State private var gitHubUsername: String
     @State private var gitHubPassword = ""
@@ -36,6 +39,7 @@ struct AccountEditorSheet: View {
     init(
         existingAccount: ProviderAccount?,
         hasSavedPassword: Bool,
+        supportsAutoLoginSubmission: Bool,
         isAgentRouterProvider: Bool,
         hasSavedGitHubPassword: Bool,
         hasSavedGitHubTOTPSecret: Bool,
@@ -43,12 +47,14 @@ struct AccountEditorSheet: View {
     ) {
         self.existingAccount = existingAccount
         self.hasSavedPassword = hasSavedPassword
+        self.supportsAutoLoginSubmission = supportsAutoLoginSubmission
         self.isAgentRouterProvider = isAgentRouterProvider
         self.hasSavedGitHubPassword = hasSavedGitHubPassword
         self.hasSavedGitHubTOTPSecret = hasSavedGitHubTOTPSecret
         self.onSave = onSave
         _name = State(initialValue: existingAccount?.name ?? "")
         _loginUsername = State(initialValue: existingAccount?.loginUsername ?? "")
+        _autoLoginEnabled = State(initialValue: existingAccount?.autoLoginEnabled ?? false)
         _isGitHubLoginEnabled = State(initialValue: existingAccount?.agentRouterGitHubSettings?.isEnabled ?? false)
         _gitHubUsername = State(initialValue: existingAccount?.agentRouterGitHubSettings?.username ?? "")
     }
@@ -78,6 +84,15 @@ struct AccountEditorSheet: View {
                         .font(.caption)
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
+
+                    if supportsAutoLoginSubmission {
+                        Toggle("允许自动登录", isOn: $autoLoginEnabled)
+                            .tint(HubTheme.accent)
+                        Text("默认仅填入凭据。开启后在此站点登录页自动提交；服务协议和人机验证仍需你手动完成。")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
                 }
 
                 if isAgentRouterProvider {
@@ -168,6 +183,7 @@ struct AccountEditorSheet: View {
                     loginUsername: loginUsername,
                     loginPassword: loginPassword.isEmpty ? nil : loginPassword,
                     clearLoginPassword: clearsLoginPassword,
+                    autoLoginEnabled: supportsAutoLoginSubmission && autoLoginEnabled,
                     agentRouterGitHubSettings: isAgentRouterProvider
                         ? AgentRouterGitHubSettings(
                             isEnabled: isGitHubLoginEnabled,

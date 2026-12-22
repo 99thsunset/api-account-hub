@@ -122,25 +122,3 @@ function installPortalSync(expectedOrigin) {
   }
   window.__iApiWindowsSync = { captured: () => cache.slice(), clear: () => { cache.length = 0; }, request };
 }
-
-function fillPortalCredentials(expectedOrigin, username, password) {
-  if (location.origin !== expectedOrigin) return false;
-  const visible = (field) => field.getClientRects().length > 0 && !field.disabled && !field.readOnly
-    && getComputedStyle(field).visibility !== 'hidden';
-  const fields = [...document.querySelectorAll('input')].filter(visible);
-  const pass = fields.find((v) => v.autocomplete === 'current-password')
-    || fields.find((v) => v.type === 'password' && v.autocomplete !== 'new-password');
-  if (!pass) return false;
-  const container = pass.closest('form') || document;
-  const users = [...container.querySelectorAll('input')].filter(visible);
-  const user = users.find((v) => ['username', 'email'].includes(v.autocomplete))
-    || users.find((v) => /email|user|login|account/i.test(`${v.name} ${v.id} ${v.placeholder}`) && ['text', 'email'].includes(v.type));
-  const set = (field, value) => {
-    if (!field || !value) return;
-    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(field, value);
-    field.dispatchEvent(new Event('input', { bubbles: true }));
-    field.dispatchEvent(new Event('change', { bubbles: true }));
-  };
-  set(user, username); set(pass, password);
-  return true;
-}

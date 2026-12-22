@@ -375,11 +375,13 @@ function accountForm(ids) {
   const github = ['agentrouter.org', 'ps.air-outer.com'].some((host) => {
     const h = new URL(provider.websiteURL).hostname; return h === host || h.endsWith(`.${host}`);
   });
+  const autoLogin = ['aiapi.52pojie.xyz', 'jarvisai.to'].includes(new URL(provider.websiteURL).hostname);
   const clear = (key, label, exists) => exists ? `<label class="check-label clear-secret"><input type="checkbox" name="${key}">${label}</label>` : '';
   showDialog({ kind: 'saveAccount', ...ids }, a ? '账号设置' : '添加账号',
     field('name', '账号名称', a?.name, { required: true, maxLength: 500 }) + field('loginUsername', '登录账号', a?.loginUsername, { maxLength: 1000 })
     + field('loginPassword', '登录密码', '', { type: 'password', help: a?.hasLoginPassword ? '已保存密码。留空保留原密码。' : '可选，仅在登记官网的可见登录表单中填写；提交由你确认。', maxLength: 65536 })
     + clear('clearLoginPassword', '清除已保存的登录密码', a?.hasLoginPassword)
+    + (autoLogin ? `<label class="check-label"><input name="autoLoginEnabled" type="checkbox"${a?.autoLoginEnabled ? ' checked' : ''}>允许自动登录</label><p class="helper">默认仅填入凭据。开启后在此站点登录页自动提交；服务协议和人机验证仍需手动完成。</p>` : '')
     + `<details class="advanced"><summary>每日签到设置</summary><label class="check-label"><input name="checkInEnabled" type="checkbox"${s.isEnabled ? ' checked' : ''}>开启每日自动签到</label><div class="field-row">${field('time', '执行时间', `${String(s.hour).padStart(2, '0')}:${String(s.minute).padStart(2, '0')}`, { type: 'time', required: true })}<label class="form-field">执行方式<select name="mode">${[['automatic', '自动选择'], ['page', '网页点击'], ['background', '后台接口']].map(([key, label]) => `<option value="${key}"${s.mode === key ? ' selected' : ''}>${label}</option>`).join('')}</select></label></div>${field('pagePath', '签到页面路径（可选）', s.pagePath, { placeholder: '/console/checkin' })}${field('buttonSelector', '按钮 CSS 选择器（可选）', s.buttonSelector, { maxLength: 500 })}<p class="helper">使用电脑的本地时区。应用退出或休眠时暂停；每天只自动尝试一次，需要人工验证时请登录官网后手动重试。</p></details>`
     + (github ? `<details class="advanced"><summary>AgentRouter GitHub 登录</summary><label class="check-label"><input name="githubEnabled" type="checkbox"${a?.agentRouterGitHubSettings?.isEnabled ? ' checked' : ''}>允许自动填入此账号的 GitHub 凭据</label>${field('githubUsername', 'GitHub 用户名', a?.agentRouterGitHubSettings?.username)}${field('githubPassword', 'GitHub 密码', '', { type: 'password', help: a?.hasGitHubPassword ? '已保存，留空保留。' : '' })}${clear('clearGitHubPassword', '清除已保存的 GitHub 密码', a?.hasGitHubPassword)}${field('githubTOTPSecret', 'TOTP Base32 设置密钥（可选）', '', { type: 'password', help: '填写固定设置密钥，不是六位动态验证码。留空可在网页登录窗口手动输入验证码。' })}${clear('clearGitHubTOTP', '清除已保存的 TOTP 密钥', a?.hasGitHubTOTP)}</details>` : '')
     + (a ? `<div class="advanced">${button('deleteAccount', '删除此账号及其 Key', attrs(provider.id, a.id), 'danger small')}</div>` : ''));
@@ -629,6 +631,7 @@ $('#editorForm').addEventListener('submit', async (event) => {
     } else if (context.kind === 'saveAccount') {
       const [hour, minute] = value('time').split(':').map(Number);
       Object.assign(input, { name: value('name'), loginUsername: value('loginUsername'), loginPassword: checked('clearLoginPassword') ? null : value('loginPassword'),
+        autoLoginEnabled: checked('autoLoginEnabled'),
         checkInSettings: { isEnabled: checked('checkInEnabled'), hour, minute, mode: value('mode'), pagePath: value('pagePath'), buttonSelector: value('buttonSelector') } });
       if (values.has('githubUsername')) Object.assign(input, {
         agentRouterGitHubSettings: { isEnabled: checked('githubEnabled'), username: value('githubUsername') },

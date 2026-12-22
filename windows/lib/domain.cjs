@@ -154,6 +154,7 @@ function normalizeSnapshot(input) {
         if (!a || !Array.isArray(a.keys) || a.keys.length > 10000) throw new Error('API Key 列表无效。');
         const account = { id: id(a.id, 1), name: text(a.name, '账号名称'),
           loginUsername: text(a.loginUsername, '登录账号', 1000, true), createdAt: date(a.createdAt),
+          autoLoginEnabled: a.autoLoginEnabled === true,
           syncedModels: models(a.syncedModels), checkInSettings: checkInSettings(a.checkInSettings),
           agentRouterGitHubSettings: { isEnabled: a.agentRouterGitHubSettings?.isEnabled === true,
             username: text(a.agentRouterGitHubSettings?.username, 'GitHub 用户名', 1000, true) },

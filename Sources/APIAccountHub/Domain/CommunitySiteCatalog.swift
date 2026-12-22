@@ -29,6 +29,20 @@ enum CommunitySiteCatalog {
             apiBaseURL: "https://openminds.one/v1",
             createdAt: Date(timeIntervalSince1970: 0),
             name: "OpenMinds"
+        ),
+        CommunitySite(
+            id: UUID(uuidString: "A7A11000-0000-4000-8000-000000000005")!,
+            invitationURL: "https://aiapi.52pojie.xyz/sign-up?aff=CYIQ",
+            apiBaseURL: "https://aiapi.52pojie.xyz/v1",
+            createdAt: Date(timeIntervalSince1970: 0),
+            name: "吾爱破解-aiAPI"
+        ),
+        CommunitySite(
+            id: UUID(uuidString: "A7A11000-0000-4000-8000-000000000006")!,
+            invitationURL: "https://jarvisai.to/register?aff=U2PFGCFY7TPZ",
+            apiBaseURL: "https://jarvisai.to/v1",
+            createdAt: Date(timeIntervalSince1970: 0),
+            name: "贾维斯公益站"
         )
     ]
 }

@@ -60,6 +60,7 @@ struct ProviderDetailView: View {
                     hasSavedPassword: account.map {
                         store.loginPasswordAvailability[$0.id] == .saved
                     } ?? false,
+                    supportsAutoLoginSubmission: supportsAutoLoginSubmission,
                     isAgentRouterProvider: isAgentRouterProvider,
                     hasSavedGitHubPassword: account.map {
                         store.githubPasswordAvailability[$0.id] == .saved
@@ -76,6 +77,7 @@ struct ProviderDetailView: View {
                             loginUsername: draft.loginUsername,
                             loginPassword: draft.loginPassword,
                             clearLoginPassword: draft.clearLoginPassword,
+                            autoLoginEnabled: draft.autoLoginEnabled,
                             agentRouterGitHubSettings: draft.agentRouterGitHubSettings,
                             githubPassword: draft.githubPassword,
                             githubTOTPSecret: draft.githubTOTPSecret,
@@ -88,6 +90,7 @@ struct ProviderDetailView: View {
                             name: draft.name,
                             loginUsername: draft.loginUsername,
                             loginPassword: draft.loginPassword,
+                            autoLoginEnabled: draft.autoLoginEnabled,
                             agentRouterGitHubSettings: draft.agentRouterGitHubSettings,
                             githubPassword: draft.githubPassword,
                             githubTOTPSecret: draft.githubTOTPSecret
@@ -212,6 +215,12 @@ struct ProviderDetailView: View {
             || host.hasSuffix(".agentrouter.org")
             || host == "ps.air-outer.com"
             || host.hasSuffix(".ps.air-outer.com")
+    }
+
+    private var supportsAutoLoginSubmission: Bool {
+        guard let websiteURL = provider.websiteURL,
+              let origin = try? EndpointAddress.normalizedOrigin(websiteURL) else { return false }
+        return ["https://aiapi.52pojie.xyz", "https://jarvisai.to"].contains(origin)
     }
 
     private var providerBanner: some View {
@@ -985,7 +994,9 @@ private struct ProviderAccountCard: View {
         .tint(HubTheme.accent)
         .controlSize(.small)
         .disabled(provider.websiteURL == nil)
-        .help(provider.websiteURL == nil ? "请先补充服务商官网地址" : "打开账号独立会话，登录页面会自动尝试填入已保存凭据")
+        .help(provider.websiteURL == nil ? "请先补充服务商官网地址" : account.autoLoginEnabled
+            ? "打开账号独立会话，登录页面会尝试自动填入并按账号设置提交"
+            : "打开账号独立会话，登录页面会自动尝试填入已保存凭据")
     }
 
     private var detailsButton: some View {

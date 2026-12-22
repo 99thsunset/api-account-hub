@@ -4,9 +4,9 @@
 
 ## 使用
 
-解压 `APIAccountHub-1.2.3-windows-x64.zip` 到固定目录，然后运行 `APIAccountHub.exe`。请保留同一目录内的全部运行时文件，不能单独复制 EXE。便携版会在启动后及每 12 小时检查更新；发现新版本时会提示，可继续使用当前版本；更新时需退出应用、替换整个文件夹后重新启动。
+解压 `APIAccountHub-1.2.4-windows-x64.zip` 到固定目录，然后运行 `APIAccountHub.exe`。请保留同一目录内的全部运行时文件，不能单独复制 EXE。便携版会在启动后及每 12 小时检查更新；发现新版本时会提示，可继续使用当前版本；更新时需退出应用、替换整个文件夹后重新启动。
 
-从 [v1.2.3 统一 Release](https://github.com/99thsunset/api-account-hub/releases/tag/v1.2.3) 下载 Windows 安装包或便携 ZIP；同一 Release 包含 macOS arm64 应用和 Sparkle appcast。仍在运行 v0.1.x 的客户端可通过 [Windows v1.2.0 兼容更新](https://github.com/99thsunset/api-account-hub/releases/tag/windows-v1.2.0)自动升级。安装版会在启动时、每 12 小时及电脑唤醒后检查稳定版更新。
+从 [v1.2.4 统一 Release](https://github.com/99thsunset/api-account-hub/releases/tag/v1.2.4) 下载 Windows 安装包或便携 ZIP；同一 Release 包含 macOS arm64 应用和 Sparkle appcast。仍在运行 v0.1.x 的客户端可通过 [Windows v1.2.0 兼容更新](https://github.com/99thsunset/api-account-hub/releases/tag/windows-v1.2.0)自动升级。安装版会在启动时、每 12 小时及电脑唤醒后检查稳定版更新。
 
 v0.1.1 及更早版本未包含强制更新门禁，因此不能通过服务端远程锁定这些旧客户端；首次升级到 v0.1.2 仍须在旧版更新提示中完成安装。已发布的旧版更新器保留其原有更新行为；v1.2.3 及之后的 Windows 新版本提供可选更新。便携版始终需要用户手动下载 ZIP 并替换整个应用目录。
 
@@ -39,11 +39,12 @@ node scripts/verify-backup-interop.cjs
 - 批量签到只播放一个循环的队列动画，下方按顺序显示账号签到记录和当前进度；完成或停止后释放动画。
 - 工作台启动时拉取站点公告，运行期间每 30 分钟刷新，复用网页登录会话。失败时保留上次内容，可手动刷新。
 - OpenMinds 领取网络限制提示及 Windows VPN 设置入口；第三方 VPN 需在对应客户端关闭。
-- 每账号独立、持久的浏览器 Cookie 与存储。官网密码只在登记官网同源的可见登录表单中填写，不自动提交。浏览器不具备 Node.js 或应用 IPC 权限。
-- 登录同步优先解析页面已经成功返回的同源 JSON，再探测已知 Sub2API、New API / One API 接口。支持自定义同源相对接口及 JSON 字段路径。Sub2API Key 分页上限 1000 条，分页失败、结果不完整或合并超过 2 MB 时不写入部分列表。
+- 每账号独立、持久的浏览器 Cookie 与存储。官网密码只在登记官网同源的可见登录表单中填写；自动提交默认关闭，吾爱破解-aiAPI 和贾维斯公益站可按账号启用。应用不会自动同意服务协议或绕过人机验证。浏览器不具备 Node.js 或应用 IPC 权限。
+- 登录同步优先解析页面已经成功返回的同源 JSON，再探测已知 Sub2API、New API / One API 接口，包括吾爱破解-aiAPI 的 New API 和贾维斯公益站兼容接口。支持自定义同源相对接口及 JSON 字段路径。Sub2API Key 分页上限 1000 条，分页失败、结果不完整或合并超过 2 MB 时不写入部分列表。
 - 可在“数据与设置 → 余额探测”统一开启定时探测，默认每 24 小时一次，可选 6、12、24、48、72 或 168 小时。探测使用账号自己的持久化登录会话，只更新余额；失败账号每小时重试。应用退出或电脑休眠时暂停，启动或唤醒后补查。设置和探测结果会随加密备份与全部信息 JSON 导出迁移。
 - Key 的 `/models` 结果和站点模型目录分开展示；测试超时 15 秒、最大响应 2 MB，拒绝重定向。
 - 手动、每日和可中止的串行批量签到，复用已知平台的签到脚本。每日先保存尝试记录，自动任务当天只尝试一次。结果不确定时提示核对官网，不自动重复提交。
+- 吾爱破解-aiAPI 使用 New API 签到协议，但站点开启 Turnstile 时仍需人工验证。贾维斯公益站暂未确认官方签到接口；仅尝试清晰的网页签到按钮或用户配置的选择器，不猜测并发送写请求。
 - AgentRouter GitHub 登录支持按账号启用保存的用户名、密码和可选 Base32 TOTP 密钥。确认额度后会自动关闭网页登录窗口；额度未确认或遇到 CAPTCHA、未支持的验证时保留窗口供用户检查和处理。网页登录只允许登记官网和 GitHub；其他第三方 OAuth 域名尚未适配。
 - 加密备份、恢复、单 Key JSON 导出、全部 JSON 导出、登录 Windows 时启动。
 - 登录启动依赖应用所在路径；移动便携版后，应关闭再开启该选项。
@@ -74,7 +75,7 @@ npm run build:win
 
 `npm run smoke` 使用临时资料和本机合成门户，验证主窗口 IPC、账号 Cookie 隔离、登录填写、同步、单次签到、批量余额探测、工作台单行统计、公益站卡片密度及宽窄窗口布局；不会读取已有 macOS 或 Windows 账号资料。Windows 上还使用真实 DPAPI 本地存储，macOS 上使用测试凭据适配器以避免访问系统钥匙串。
 
-`build:win` 输出 `dist/APIAccountHub-1.2.3-windows-x64.zip`，可以从 macOS 交叉构建。macOS 上可用 `node scripts/verify-package.cjs --portable-only` 校验便携包；Windows 上还可生成带更新元数据的 NSIS 安装包：
+`build:win` 输出 `dist/APIAccountHub-1.2.4-windows-x64.zip`，可以从 macOS 交叉构建。macOS 上可用 `node scripts/verify-package.cjs --portable-only` 校验便携包；Windows 上还可生成带更新元数据的 NSIS 安装包：
 
 ```powershell
 npm run build:installer

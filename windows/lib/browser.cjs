@@ -19,6 +19,7 @@ class PortalBrowsers {
     this.checkInSource = fs.readFileSync(path.join(assets, 'PortalCheckIn.js'), 'utf8');
     this.githubSource = fs.readFileSync(path.join(assets, 'AgentRouterGitHubLogin.js'), 'utf8');
     this.syncSource = fs.readFileSync(path.join(assets, 'portal-runtime.js'), 'utf8');
+    this.loginSource = fs.readFileSync(path.join(assets, 'PortalLogin.js'), 'utf8');
     this.announcementSource = fs.readFileSync(path.join(assets, 'PortalAnnouncements.js'), 'utf8');
   }
 
@@ -138,7 +139,7 @@ class PortalBrowsers {
       window.webContents.debugger.attach('1.3');
       await window.webContents.debugger.sendCommand('Page.enable');
       this.callbacks.trace?.('installing document-start portal helpers');
-      const source = `${this.checkInSource}\n${this.githubSource}\n${this.syncSource}\n`
+      const source = `${this.checkInSource}\n${this.githubSource}\n${this.syncSource}\n${this.loginSource}\n`
         + `installPortalCheckIn(${JSON.stringify(origin)});installAgentRouterGitHubLogin(${JSON.stringify(origin)});installPortalSync(${JSON.stringify(origin)});`;
       await window.webContents.debugger.sendCommand('Page.addScriptToEvaluateOnNewDocument', { source });
       this.callbacks.trace?.('loading portal');
@@ -167,11 +168,21 @@ class PortalBrowsers {
     const { account } = this.store.find(entry.providerID, entry.accountID);
     const password = this.store.secret(`provider.${account.id}.login-password`);
     if (!password) { if (report) throw new Error('请先在账号资料中保存登录密码。'); return; }
-    const filled = await this.evaluate(entry, `(${extractFill(this.syncSource)})`
-      + `(${JSON.stringify(entry.origin)},${JSON.stringify(account.loginUsername || '')},${JSON.stringify(password)})`);
+    const autoSubmit = !report && account.autoLoginEnabled === true;
+    const result = await this.evaluate(entry, `fillPortalCredentials(${JSON.stringify(entry.origin)},`
+      + `${JSON.stringify(account.loginUsername || '')},${JSON.stringify(password)},${autoSubmit})`);
     if (report) {
-      if (!filled) throw new Error('请在登记官网的登录页面重试，应用只填写可见登录表单。');
+      if (result !== 'filled') {
+        if (result === 'fields-disabled') throw new Error('登录输入框当前不可编辑；请先处理页面协议或验证后重试。');
+        throw new Error('请在登记官网的登录页面重试，应用只填写可见登录表单。');
+      }
       this.callbacks.notify('已填入登录资料，请核对后手动登录。');
+    } else if (autoSubmit && ['submitted', 'needs-consent', 'needs-verification', 'submit-unavailable'].includes(result)) {
+      const message = result === 'submitted' ? '登录表单已提交；如站点要求验证，请按页面提示手动完成。'
+        : result === 'needs-consent' ? '已填入登录资料，请先手动同意站点协议后重试登录。'
+          : result === 'needs-verification' ? '已填入登录资料，请先手动完成验证码后重试登录。'
+            : '已填入登录资料，但未识别到登录按钮，请手动提交。';
+      this.callbacks.notify(message);
     }
   }
 
@@ -385,7 +396,6 @@ class PortalBrowsers {
   }
 }
 
-function extractFill(source) { return source.slice(source.indexOf('function fillPortalCredentials')); }
 function isAgentRouter(origin) {
   const host = new URL(origin).hostname;
   return ['agentrouter.org', 'ps.air-outer.com'].some((v) => host === v || host.endsWith(`.${v}`));

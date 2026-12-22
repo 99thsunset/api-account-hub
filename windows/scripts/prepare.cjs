@@ -2,7 +2,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const root = path.resolve(__dirname, '..');
-for (const name of ['PortalCheckIn.js', 'AgentRouterGitHubLogin.js', 'PortalAnnouncements.js', 'egg-handoff-loading.mp4', 'egg-handoff-loading-poster.jpg', 'api-queue-checkin.mp4', 'api-queue-checkin-poster.jpg', 'egg-loading-credits.txt']) {
+for (const name of ['PortalCheckIn.js', 'PortalLogin.js', 'AgentRouterGitHubLogin.js', 'PortalAnnouncements.js', 'egg-handoff-loading.mp4', 'egg-handoff-loading-poster.jpg', 'api-queue-checkin.mp4', 'api-queue-checkin-poster.jpg', 'egg-loading-credits.txt']) {
   const source = path.join(root, '..', 'Sources', 'APIAccountHub', 'Resources', name);
   const target = path.join(root, 'assets', name);
   fs.copyFileSync(source, target);

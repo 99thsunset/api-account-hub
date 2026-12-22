@@ -3,6 +3,28 @@ import XCTest
 @testable import APIAccountHub
 
 final class CommunitySiteCatalogTests: XCTestCase {
+    func testBuiltInCatalogContainsBothRequestedCommunitySites() throws {
+        let aiAPI = try XCTUnwrap(CommunitySiteCatalog.sites.first(where: { $0.name == "吾爱破解-aiAPI" }))
+        XCTAssertEqual(aiAPI.invitationURL, "https://aiapi.52pojie.xyz/sign-up?aff=CYIQ")
+        XCTAssertEqual(aiAPI.apiBaseURL, "https://aiapi.52pojie.xyz/v1")
+
+        let jarvis = try XCTUnwrap(CommunitySiteCatalog.sites.first(where: { $0.name == "贾维斯公益站" }))
+        XCTAssertEqual(jarvis.invitationURL, "https://jarvisai.to/register?aff=U2PFGCFY7TPZ")
+        XCTAssertEqual(jarvis.apiBaseURL, "https://jarvisai.to/v1")
+    }
+
+    func testLegacyAccountDataDefaultsAutoLoginToOffAndNewValueRoundTrips() throws {
+        let legacyJSON = """
+        {"id":"A7A11000-0000-4000-8000-000000000101","name":"旧账号"}
+        """
+        let legacy = try JSONDecoder().decode(ProviderAccount.self, from: Data(legacyJSON.utf8))
+        XCTAssertFalse(legacy.autoLoginEnabled)
+
+        let account = ProviderAccount(name: "新账号", autoLoginEnabled: true)
+        let decoded = try JSONDecoder().decode(ProviderAccount.self, from: JSONEncoder().encode(account))
+        XCTAssertTrue(decoded.autoLoginEnabled)
+    }
+
     func testRemoteCatalogDecodesAndNormalizesSites() throws {
         let json = """
         {
