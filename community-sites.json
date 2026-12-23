@@ -36,6 +36,12 @@
       "name": "贾维斯公益站",
       "invitationURL": "https://jarvisai.to/register?aff=U2PFGCFY7TPZ",
       "apiBaseURL": "https://jarvisai.to/v1"
+    },
+    {
+      "id": "A7A11000-0000-4000-8000-000000000007",
+      "name": "OmniAi",
+      "invitationURL": "https://sub.omniai.cc/register?aff=1b489028e3d4",
+      "apiBaseURL": "https://sub.omniai.cc/v1"
     }
   ]
 }
