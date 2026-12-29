@@ -35,7 +35,7 @@ colors:
 typography:
   headline:
     fontFamily: "Segoe UI Variable, Segoe UI, Microsoft YaHei UI, PingFang SC, sans-serif"
-    fontSize: "30px"
+    fontSize: "25px"
     fontWeight: 700
     lineHeight: 1.35
     letterSpacing: "-0.025em"
@@ -51,13 +51,13 @@ typography:
     body: "14px"
     announcement-title: "15px"
     subtitle: "16px"
-    amount: "17px"
-    card-title: "18px"
+    amount: "15px"
+    card-title: "15px"
     section-title: "19px"
     dialog-title: "21px"
     empty-title: "23px"
-    metric: "27px"
-    headline: "30px"
+    metric: "22px"
+    headline: "25px"
 rounded:
   heading-line: "2px"
   tag: "5px"
@@ -65,31 +65,31 @@ rounded:
   model: "10px"
   input: "12px"
   navigation: "14px"
-  control: "20px"
-  account-heading: "23px"
-  panel: "24px"
+  control: "18px"
+  account-heading: "20px"
+  panel: "20px"
 spacing:
   control-gap: "10px"
-  card-gap: "20px"
-  provider-gap: "24px"
-  panel-padding: "22px"
+  card-gap: "16px"
+  provider-gap: "16px"
+  panel-padding: "18px"
   dialog-padding: "28px"
-  section-gap: "28px"
+  section-gap: "24px"
 components:
   button-primary:
     backgroundColor: "{colors.primary}"
     textColor: "#ffffff"
     rounded: "{rounded.control}"
-    height: "40px"
+    height: "36px"
     padding: "7px 16px"
   text-field:
     rounded: "{rounded.input}"
-    height: "40px"
+    height: "36px"
   provider-card:
     backgroundColor: "{colors.surface}"
     rounded: "{rounded.panel}"
-    padding: "17px 22px"
-    height: "118px"
+    padding: "18px"
+    height: "108px"
 ---
 
 # Design System — APIAccountHub Windows
@@ -104,11 +104,11 @@ components:
 
 ## Typography
 
-沿用 Windows 系统字体及中文回退字体。页面标题下方使用短橙线，站点名称比状态统计更醒目，数量和余额使用等宽数字。地址、模型与密钥内容使用等宽字体。
+沿用 Windows 系统字体及中文回退字体。页面标题、统计数值、卡片标题及按钮采用紧凑字号；页面标题下方使用短橙线，站点名称比状态统计更醒目，数量和余额使用等宽数字。地址、模型与密钥内容使用等宽字体。
 
 ## Layout
 
-固定侧栏与可滚动主区域组成桌面布局。站点卡片采用两行结构，上行放图标、站名和进入箭头，下行放账号、Key、签到统计及余额标签，卡片高度控制在 118px 左右。工作台内容宽度达到 1128px 时显示三列，小于 1128px 时显示两列，小于 744px 时显示一列。API 和官网地址在详情页查看和复制。筛选栏、页面操作和账号操作在空间不足时换行。表格在自身容器内横向滚动。应用最小窗口为 820 × 600。
+固定侧栏与可滚动主区域组成桌面布局。站点卡片采用两行结构，上行放图标、站名和进入箭头，下行放账号、Key、签到统计及余额标签，卡片高度控制在 108px 左右。工作台内容宽度达到 1128px 时显示三列，小于 1128px 时显示两列，小于 744px 时显示一列。账号列表在主内容宽度达到 736px 时显示双列，小于 736px 时显示单列。API 和官网地址在详情页查看和复制。筛选栏、页面操作、余额标签和账号操作在空间不足时换行。表格在自身容器内横向滚动。应用最小窗口为 820 × 600。
 
 ## Elevation & Depth
 
@@ -121,7 +121,7 @@ components:
 ## Components
 
 - 标签页使用独立圆角按钮，当前标签为橙色填充。
-- 余额使用淡橙色胶囊，缺少数据时使用中性灰标签。
+- 余额使用淡橙色胶囊，缺少数据时使用中性灰标签；长余额不截断，空间不足时换行。
 - 账号面板使用原生 details/summary，并保留折叠状态。
 - Key 保持掩码，复制、测试和编辑操作沿用既有入口。
 - 编辑表单和备份使用原生对话框，错误显示在相应表单内。

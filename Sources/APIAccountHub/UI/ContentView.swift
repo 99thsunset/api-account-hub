@@ -177,6 +177,7 @@ struct ContentView: View {
                             navigationButton(.provider(provider.id)) {
                                 ProviderSidebarRow(provider: provider)
                             }
+                            .padding(.vertical, 5)
                         }
                         if providers.isEmpty {
                             Text(store.providers.isEmpty ? "尚未添加中转站" : "没有匹配的中转站")

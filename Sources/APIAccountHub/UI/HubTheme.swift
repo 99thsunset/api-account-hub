@@ -4,18 +4,18 @@ import SwiftUI
 enum HubTheme {
     enum Layout {
         static let contentWidth: CGFloat = 1320
-        static let pagePadding: CGFloat = 28
-        static let sectionSpacing: CGFloat = 28
-        static let cardSpacing: CGFloat = 20
-        static let cardPadding: CGFloat = 22
-        static let controlSpacing: CGFloat = 10
-        static let controlHeight: CGFloat = 40
+        static let pagePadding: CGFloat = 24
+        static let sectionSpacing: CGFloat = 24
+        static let cardSpacing: CGFloat = 16
+        static let cardPadding: CGFloat = 18
+        static let controlSpacing: CGFloat = 8
+        static let controlHeight: CGFloat = 36
         static let sidebarRowHeight: CGFloat = 46
-        static let providerRowHeight: CGFloat = 94
-        static let accountRowHeight: CGFloat = 112
-        static let panelRadius: CGFloat = 24
-        static let controlRadius: CGFloat = 20
-        static let iconSize: CGFloat = 16
+        static let providerRowHeight: CGFloat = 88
+        static let accountRowHeight: CGFloat = 96
+        static let panelRadius: CGFloat = 20
+        static let controlRadius: CGFloat = 18
+        static let iconSize: CGFloat = 14
     }
 
     static let accent = Color(nsColor: NSColor(name: nil) { appearance in
@@ -179,9 +179,9 @@ extension View {
     }
 
     func hubIconMenu() -> some View {
-        menuStyle(.borderlessButton)
+        menuStyle(.button)
             .menuIndicator(.hidden)
-            .modifier(HubControlSurface(primary: false, iconOnly: true))
+            .buttonStyle(HubButtonStyle(iconOnly: true))
     }
 
     func hubPanel(radius: CGFloat = HubTheme.Layout.panelRadius, interactive: Bool = false) -> some View {
@@ -200,12 +200,12 @@ struct HubPageTitle: View {
 
     var body: some View {
         Text(title)
-            .font(.system(size: 30, weight: .bold))
+            .font(.system(size: 25, weight: .bold))
             .lineLimit(2)
             .fixedSize(horizontal: false, vertical: true)
-            .padding(.bottom, 12)
+            .padding(.bottom, 10)
             .overlay(alignment: .bottomLeading) {
-                Capsule().fill(HubTheme.orange).frame(width: 76, height: 3)
+                Capsule().fill(HubTheme.orange).frame(width: 60, height: 2)
             }
     }
 }
@@ -216,15 +216,18 @@ struct HubBalanceBadge: View {
     var prominent = false
 
     var body: some View {
-        Label(value, systemImage: "wallet.bifold.fill")
-            .font(.system(size: prominent ? 17 : 14, weight: .semibold, design: .rounded))
+        HStack(alignment: .firstTextBaseline, spacing: 6) {
+            Image(systemName: "wallet.bifold.fill")
+            Text(value)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+            .font(.system(size: prominent ? 15 : 13, weight: .semibold, design: .rounded))
             .monospacedDigit()
             .foregroundStyle(isEmpty ? Color.secondary : HubTheme.accent)
-            .lineLimit(1)
-            .truncationMode(.middle)
-            .padding(.horizontal, 12)
-            .padding(.vertical, 7)
+            .padding(.horizontal, 10)
+            .padding(.vertical, 5)
             .background(isEmpty ? Color.secondary.opacity(0.06) : HubTheme.orange.opacity(0.085), in: Capsule())
+            .accessibilityElement(children: .combine)
             .help(value)
     }
 }
@@ -255,7 +258,7 @@ struct HubButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         let ink = primary ? Color.white : Color.primary
         configuration.label
-            .modifier(HubTheme.scaledFont(size: iconOnly ? HubTheme.Layout.iconSize : 14, weight: .medium))
+            .modifier(HubTheme.scaledFont(size: iconOnly ? HubTheme.Layout.iconSize : 13, weight: .medium))
             .foregroundStyle(configuration.role == .destructive ? Color.red : ink)
             .modifier(HubControlSurface(primary: primary, iconOnly: iconOnly))
             .brightness(configuration.isPressed ? -0.09 : 0)
@@ -273,10 +276,10 @@ private struct HubControlSurface: ViewModifier {
     func body(content: Content) -> some View {
         let shape = RoundedRectangle(cornerRadius: HubTheme.Layout.controlRadius, style: .continuous)
         let highlighted = enabled && hovering
-        let padding: CGFloat = primary ? 20 : 14
+        let padding: CGFloat = primary ? 16 : 12
         content
             .padding(.horizontal, iconOnly ? 0 : padding)
-            .frame(width: iconOnly ? HubTheme.Layout.controlHeight : nil, height: HubTheme.Layout.controlHeight)
+            .frame(width: iconOnly ? HubTheme.Layout.controlHeight : nil, height: HubTheme.Layout.controlHeight, alignment: .center)
             .background {
                 if !iconOnly {
                     shape.fill(HubTheme.surface)

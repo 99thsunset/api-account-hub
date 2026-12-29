@@ -47,13 +47,13 @@ struct HubSummary: View {
     private func metric(_ title: String, symbol: String, value: Int) -> some View {
         VStack(spacing: 6) {
             Image(systemName: symbol)
-                .font(.system(size: 25, weight: .medium))
+                .font(.system(size: 20, weight: .medium))
                 .foregroundStyle(HubTheme.orange.gradient)
-                .frame(height: 30)
+                .frame(height: 24)
             Text(value.formatted())
-                .font(.system(size: 27, weight: .semibold, design: .rounded))
+                .font(.system(size: 22, weight: .semibold, design: .rounded))
                 .lineLimit(1).minimumScaleFactor(0.75)
-            Text(title).font(.system(size: 13)).foregroundStyle(.secondary).lineLimit(1)
+            Text(title).font(.system(size: 12)).foregroundStyle(.secondary).lineLimit(1)
         }
         .frame(maxWidth: .infinity)
         .accessibilityElement(children: .ignore)
@@ -77,9 +77,9 @@ struct HubSummary: View {
                     Text("—").foregroundStyle(.secondary)
                 }
             }
-            .frame(width: 66, height: 66)
-            VStack(alignment: .leading, spacing: 12) {
-                Text("已启用 Key").font(.system(size: 14, weight: .medium)).lineLimit(1)
+            .frame(width: 54, height: 54)
+            VStack(alignment: .leading, spacing: HubTheme.Layout.controlSpacing) {
+                Text("已启用 Key").font(.system(size: 13, weight: .medium)).lineLimit(1)
                 ratio(metrics.enabledKeys, metrics.keyCount)
             }
         }
@@ -168,7 +168,7 @@ struct HubSummary: View {
             Text(total.unit ?? "未标单位").font(.callout).foregroundStyle(.secondary)
             Spacer(minLength: 0)
             Text(compact ? total.formattedValue : NSDecimalNumber(decimal: total.value).stringValue)
-                .font(.system(size: compact ? 19 : 16, weight: .semibold, design: .rounded))
+                .font(.system(size: compact ? 17 : 15, weight: .semibold, design: .rounded))
                 .foregroundStyle(HubTheme.accent)
         }
         .lineLimit(compact ? 1 : nil)
@@ -177,18 +177,18 @@ struct HubSummary: View {
     private func caption(_ title: String, symbol: String) -> some View {
         HStack(spacing: 10) {
             Image(systemName: symbol)
-                .font(.system(size: 25, weight: .medium))
+                .font(.system(size: 20, weight: .medium))
                 .foregroundStyle(HubTheme.orange.gradient)
-                .frame(width: 30, height: 30)
+                .frame(width: 24, height: 24)
             Text(title).foregroundStyle(.secondary).lineLimit(1)
         }
-        .font(.system(size: 14, weight: .medium))
+        .font(.system(size: 13, weight: .medium))
     }
 
     private func ratio(_ value: Int, _ total: Int) -> some View {
         HStack(alignment: .lastTextBaseline, spacing: 4) {
-            Text(value.formatted()).font(.system(size: 27, weight: .semibold, design: .rounded))
-            Text("/ \(total.formatted())").foregroundStyle(.secondary).font(.system(size: 14))
+            Text(value.formatted()).font(.system(size: 22, weight: .semibold, design: .rounded))
+            Text("/ \(total.formatted())").foregroundStyle(.secondary).font(.system(size: 13))
         }
         .lineLimit(1).minimumScaleFactor(0.75)
     }
@@ -196,9 +196,9 @@ struct HubSummary: View {
 
 private extension View {
     func summaryPanel(interactive: Bool = false) -> some View {
-        padding(.horizontal, 20)
-            .padding(.vertical, 20)
-            .frame(maxWidth: .infinity, minHeight: 138)
+        padding(.horizontal, HubTheme.Layout.cardPadding)
+            .padding(.vertical, HubTheme.Layout.cardPadding)
+            .frame(maxWidth: .infinity, minHeight: 108)
             .hubPanel(interactive: interactive)
     }
 }

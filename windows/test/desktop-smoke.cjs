@@ -268,6 +268,33 @@ module.exports = async function desktopSmoke({ mainWindow, browsers, store, acti
     await evaluate(`document.querySelector('[data-action="provider"][data-provider="${p.id}"]').click()`);
     assert.deepEqual(await evaluate("Array.from(document.querySelectorAll('.provider-info code'), node => node.textContent)"), [p.baseURL, p.websiteURL]);
     assert.equal(await evaluate("document.querySelectorAll('.provider-info [data-action=copyAddress], .provider-info [data-action=copyWebsiteAddress]').length"), 2);
+    const accountLayoutState = await bridge('getState');
+    const wideBalanceState = structuredClone(accountLayoutState);
+    const wideBalanceAccount = wideBalanceState.providers.find((provider) => provider.id === p.id).accounts[0];
+    wideBalanceAccount.balance = '123456789.4';
+    wideBalanceAccount.balanceUnit = 'CNY';
+    wideBalanceAccount.name = '较长的账号名称用于检查双列布局';
+    mainWindow.webContents.send('hub:state', wideBalanceState);
+    for (const [width, columns] of [[980, 1], [1024, 2], [1180, 2], [1500, 2]]) {
+      mainWindow.setContentSize(width, 850);
+      await settle();
+      assert.equal(await evaluate("getComputedStyle(document.querySelector('.account-grid')).gridTemplateColumns.split(' ').length"), columns,
+        `account columns at ${width}px`);
+      assert.equal(await evaluate("document.querySelector('.account-balance').textContent.includes('123456789 CNY')"), true);
+      assert.equal(await evaluate(`(() => {
+        const main = document.querySelector('#main');
+        return main.scrollWidth <= main.clientWidth && [...document.querySelectorAll('.account > summary')].every(summary => {
+          const outer = summary.getBoundingClientRect();
+          return [...summary.children].every(child => {
+            const bounds = child.getBoundingClientRect();
+            return bounds.left >= outer.left && bounds.right <= outer.right + 1 && child.scrollWidth <= child.clientWidth + 1;
+          });
+        });
+      })()`), true, `account contents stay inside cards at ${width}px`);
+      await capture(`accounts-${width}.png`);
+    }
+    mainWindow.webContents.send('hub:state', accountLayoutState);
+    await settle();
     await capture('desktop.png');
     mainWindow.setContentSize(860, 740);
     await capture('compact.png');

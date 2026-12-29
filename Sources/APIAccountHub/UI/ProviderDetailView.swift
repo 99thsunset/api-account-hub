@@ -15,7 +15,7 @@ struct ProviderDetailView: View {
     @State private var showsError = false
     @State private var copiedItem: String?
     @State private var showsBatchCheckIn = false
-    @State private var compactAccounts = false
+    @State private var accountColumnCount = 1
 
     var body: some View {
         ScrollView {
@@ -320,21 +320,25 @@ struct ProviderDetailView: View {
             if provider.accounts.isEmpty {
                 emptyAccountState
             } else {
-                HStack(spacing: 12) {
-                    Text("账号 \(accounts.count)")
-                        .font(.title2.weight(.semibold))
-                        .fixedSize()
-                    Spacer(minLength: 0)
-                    HubSearchField(prompt: "搜索账号或 Key 名称", text: $accountSearch)
-                        .frame(maxWidth: 280)
-                    Picker("账号状态", selection: $accountScope) {
-                        ForEach(WorkbenchFilter.Scope.allCases, id: \.self) { scope in
-                            Text(scope.rawValue).tag(scope)
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: HubTheme.Layout.controlSpacing + 4) {
+                        Text("账号 \(accounts.count)")
+                            .font(.system(size: 18, weight: .semibold))
+                            .fixedSize()
+                        Spacer(minLength: 0)
+                        HubSearchField(prompt: "搜索账号或 Key 名称", text: $accountSearch)
+                            .frame(maxWidth: 260)
+                        accountScopePicker
+                    }
+                    VStack(alignment: .leading, spacing: HubTheme.Layout.controlSpacing) {
+                        Text("账号 \(accounts.count)")
+                            .font(.system(size: 18, weight: .semibold))
+                        HStack(spacing: HubTheme.Layout.controlSpacing) {
+                            HubSearchField(prompt: "搜索账号或 Key 名称", text: $accountSearch)
+                                .frame(maxWidth: 260)
+                            accountScopePicker
                         }
                     }
-                    .labelsHidden()
-                    .controlSize(.large)
-                    .fixedSize()
                 }
                 if accounts.isEmpty {
                     HubNoMatches {
@@ -342,12 +346,15 @@ struct ProviderDetailView: View {
                         accountScope = .all
                     }
                 }
-                LazyVStack(alignment: .leading, spacing: HubTheme.Layout.cardSpacing) {
+                LazyVGrid(
+                    columns: Array(repeating: GridItem(.flexible(), spacing: HubTheme.Layout.cardSpacing, alignment: .top), count: accountColumnCount),
+                    alignment: .leading,
+                    spacing: HubTheme.Layout.cardSpacing
+                ) {
                     ForEach(accounts) { account in
                         ProviderAccountCard(
                             provider: provider,
                             account: account,
-                            compact: compactAccounts,
                             store: store,
                             copiedItem: copiedItem,
                             onAddKey: { editorRoute = .key(accountID: account.id, key: nil) },
@@ -362,9 +369,22 @@ struct ProviderDetailView: View {
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .onGeometryChange(for: Bool.self) { $0.size.width < 640 } action: { compactAccounts = $0 }
+                .onGeometryChange(for: Int.self) {
+                    min(2, max(1, Int(($0.size.width + HubTheme.Layout.cardSpacing) / (360 + HubTheme.Layout.cardSpacing))))
+                } action: { accountColumnCount = $0 }
             }
         }
+    }
+
+    private var accountScopePicker: some View {
+        Picker("账号状态", selection: $accountScope) {
+            ForEach(WorkbenchFilter.Scope.allCases, id: \.self) { scope in
+                Text(scope.rawValue).tag(scope)
+            }
+        }
+        .labelsHidden()
+        .controlSize(.regular)
+        .fixedSize()
     }
 
     private var accountSectionActions: some View {
@@ -458,7 +478,6 @@ struct ProviderDetailView: View {
 private struct ProviderAccountCard: View {
     let provider: RelayProvider
     let account: ProviderAccount
-    let compact: Bool
     @ObservedObject var store: AccountStore
     let copiedItem: String?
     let onAddKey: () -> Void
@@ -508,22 +527,36 @@ private struct ProviderAccountCard: View {
 
     private var compactSummary: some View {
         VStack(alignment: .leading, spacing: HubTheme.Layout.controlSpacing) {
-            HStack(spacing: HubTheme.Layout.cardSpacing) {
-                accountIdentity
-                Spacer(minLength: 0)
-                if isProbingBalance { ProgressView().controlSize(.small) }
-                balanceSummary
-                accountMenu.fixedSize()
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: HubTheme.Layout.controlSpacing) {
+                    accountIdentity
+                    Spacer(minLength: 0)
+                    if isProbingBalance { ProgressView().controlSize(.small) }
+                    balanceSummary.fixedSize(horizontal: true, vertical: true)
+                    accountMenu.fixedSize()
+                }
+                VStack(alignment: .leading, spacing: HubTheme.Layout.controlSpacing) {
+                    HStack(spacing: HubTheme.Layout.controlSpacing) {
+                        accountIdentity
+                        Spacer(minLength: 0)
+                        accountMenu.fixedSize()
+                    }
+                    HStack(spacing: HubTheme.Layout.controlSpacing) {
+                        if isProbingBalance { ProgressView().controlSize(.small) }
+                        balanceSummary
+                    }
+                }
             }
             .frame(minHeight: HubTheme.Layout.controlHeight)
-            if compact {
-                accountStatus
-                quickActions
-            } else {
+            ViewThatFits(in: .horizontal) {
                 HStack(spacing: HubTheme.Layout.cardSpacing) {
                     accountStatus
                     Spacer(minLength: 0)
                     quickActions.fixedSize()
+                }
+                VStack(alignment: .leading, spacing: HubTheme.Layout.controlSpacing) {
+                    accountStatus
+                    quickActions
                 }
             }
         }
@@ -557,11 +590,23 @@ private struct ProviderAccountCard: View {
     }
 
     private var quickActions: some View {
-        HStack(spacing: HubTheme.Layout.controlSpacing) {
-            loginButton
-            checkInButton
-            addKeyButton
-            detailsButton
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: HubTheme.Layout.controlSpacing) {
+                loginButton
+                checkInButton
+                addKeyButton
+                detailsButton
+            }
+            VStack(alignment: .leading, spacing: HubTheme.Layout.controlSpacing) {
+                HStack(spacing: HubTheme.Layout.controlSpacing) {
+                    loginButton
+                    checkInButton
+                }
+                HStack(spacing: HubTheme.Layout.controlSpacing) {
+                    addKeyButton
+                    detailsButton
+                }
+            }
         }
     }
 
@@ -721,7 +766,7 @@ private struct ProviderAccountCard: View {
 
             VStack(alignment: .leading, spacing: 2) {
                 Text(account.name)
-                    .modifier(HubTheme.scaledFont(size: 16, weight: .semibold))
+                    .modifier(HubTheme.scaledFont(size: 14, weight: .semibold))
                     .lineLimit(1)
                     .help(account.name)
 
@@ -738,7 +783,6 @@ private struct ProviderAccountCard: View {
 
     private var balanceSummary: some View {
         HubBalanceBadge(value: balanceSummaryText, isEmpty: account.balance == nil)
-            .frame(maxWidth: 180, alignment: .trailing)
             .help(account.balance.map { "\($0) \(account.balanceUnit ?? "")" } ?? balanceSummaryText)
     }
 

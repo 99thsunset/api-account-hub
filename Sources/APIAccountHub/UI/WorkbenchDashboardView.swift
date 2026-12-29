@@ -55,7 +55,7 @@ struct WorkbenchDashboardView: View {
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 32) {
+            VStack(alignment: .leading, spacing: HubTheme.Layout.sectionSpacing) {
                 header
                 if let error = batchBalanceProbeError {
                     Label(batchBalanceProbeMessage ?? error, systemImage: "exclamationmark.circle.fill")
@@ -71,7 +71,7 @@ struct WorkbenchDashboardView: View {
                         selection.scope = scope
                     }
                 }
-                VStack(alignment: .leading, spacing: 20) {
+                VStack(alignment: .leading, spacing: HubTheme.Layout.cardSpacing) {
                     sectionControls
                     switch selection.section {
                     case .providers:
@@ -287,9 +287,9 @@ private struct ProviderOverviewRow: View {
         Button(action: action) {
             if usesList {
                 HStack(spacing: 12) {
-                    Image(systemName: "server.rack").hubGlassIcon(size: 36)
+                    Image(systemName: "server.rack").hubGlassIcon(size: 34)
                     VStack(alignment: .leading, spacing: 3) {
-                        Text(provider.name).font(.system(size: 16, weight: .semibold))
+                        Text(provider.name).font(.system(size: 15, weight: .semibold))
                             .lineLimit(1).help(provider.name)
                         counts
                     }
@@ -297,27 +297,33 @@ private struct ProviderOverviewRow: View {
                     balanceLabel(balances).frame(maxWidth: 240, alignment: .trailing)
                     Image(systemName: "chevron.right").font(.caption.bold()).foregroundStyle(.secondary)
                 }
-                .padding(.horizontal, 24)
-                .padding(.vertical, 18)
+                .padding(.horizontal, 18)
+                .padding(.vertical, 14)
                 .frame(maxWidth: .infinity, minHeight: HubTheme.Layout.providerRowHeight, alignment: .leading)
             } else {
                 VStack(alignment: .leading, spacing: 10) {
                     HStack(spacing: 12) {
-                        Image(systemName: "server.rack").hubGlassIcon(size: 38)
-                        Text(provider.name).font(.system(size: 18, weight: .semibold))
+                        Image(systemName: "server.rack").hubGlassIcon(size: 34)
+                        Text(provider.name).font(.system(size: 16, weight: .semibold))
                             .lineLimit(1).help(provider.name)
                         Spacer(minLength: 0)
                         Image(systemName: "chevron.right").font(.caption.bold()).foregroundStyle(.secondary)
                     }
-                    HStack(spacing: 8) {
-                        counts
-                        Spacer(minLength: 6)
-                        balanceLabel(balances)
+                    ViewThatFits(in: .horizontal) {
+                        HStack(spacing: 8) {
+                            counts.fixedSize()
+                            Spacer(minLength: 6)
+                            balanceLabel(balances).fixedSize(horizontal: true, vertical: true)
+                        }
+                        VStack(alignment: .leading, spacing: HubTheme.Layout.controlSpacing) {
+                            counts
+                            balanceLabel(balances)
+                        }
                     }
                 }
-                .padding(.horizontal, 22)
-                .padding(.vertical, 17)
-                .frame(maxWidth: .infinity, minHeight: 116, alignment: .leading)
+                .padding(.horizontal, 18)
+                .padding(.vertical, 14)
+                .frame(maxWidth: .infinity, minHeight: 104, alignment: .leading)
             }
         }
         .contentShape(RoundedRectangle(cornerRadius: HubTheme.Layout.panelRadius))
