@@ -298,12 +298,22 @@ module.exports = async function desktopSmoke({ mainWindow, browsers, store, acti
     assert.equal(await evaluate("document.querySelector('#dialogError').innerText.includes('至少选择') && !document.querySelector('#dialogSubmit').disabled"), true);
     await evaluate("document.querySelector('#editor').close()");
     const batchSubmissionStart = submissions;
-    await evaluate(`document.querySelector('[data-action=batchCheckIn]').click();document.querySelectorAll('[name=batchAccount]').forEach(v=>{v.checked=['${secondAccount.id}','${thirdAccount.id}'].includes(v.value)});document.querySelector('#editorForm').requestSubmit()`);
-    await settle();
-    assert.equal(await evaluate("!document.querySelector('#batchProgressHero').hidden"), true);
-    assert.equal(await evaluate("document.querySelector('#batchProgressTitle').textContent"), '正在签到 1 / 2');
-    assert.equal(await evaluate("document.querySelectorAll('#batchAnimation video, #batchAnimation img').length"), 0);
-    assert.equal(await evaluate("document.querySelectorAll('#batchAnimation .checkin-slogan span').length > 0"), true);
+    // Read the initial state synchronously so slow virtual-display frames cannot skip the first item.
+    const batchProgress = await evaluate(`(() => {
+      document.querySelector('[data-action=batchCheckIn]').click();
+      document.querySelectorAll('[name=batchAccount]').forEach(v => { v.checked = ['${secondAccount.id}','${thirdAccount.id}'].includes(v.value); });
+      document.querySelector('#editorForm').requestSubmit();
+      return {
+        heroVisible: !document.querySelector('#batchProgressHero').hidden,
+        title: document.querySelector('#batchProgressTitle').textContent,
+        mediaCount: document.querySelectorAll('#batchAnimation video, #batchAnimation img').length,
+        letters: document.querySelectorAll('#batchAnimation .checkin-slogan span').length
+      };
+    })()`);
+    assert.equal(batchProgress.heroVisible, true);
+    assert.equal(batchProgress.title, '正在签到 1 / 2');
+    assert.equal(batchProgress.mediaCount, 0);
+    assert.ok(batchProgress.letters > 0);
     await capture('batch-checkin-progress.png');
     for (let i = 0; i < 160; i++) {
       if (await evaluate("document.querySelector('#dialogSubmit').textContent === '已完成'")) break;
