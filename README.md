@@ -2,13 +2,13 @@
 
 一个本地 macOS 桌面工具，用来整理 API 中转站、多个登录账号及其 API Key。
 
-macOS 下载：[v1.2.4 应用包](https://github.com/99thsunset/api-account-hub/releases/download/v1.2.4/APIAccountHub-1.2.4-arm64.zip) · [Windows 安装包](https://github.com/99thsunset/api-account-hub/releases/download/v1.2.4/APIAccountHub-1.2.4-windows-x64-setup.exe) · [Windows 便携 ZIP](https://github.com/99thsunset/api-account-hub/releases/download/v1.2.4/APIAccountHub-1.2.4-windows-x64.zip) · [v1.2.4 统一版本说明](https://github.com/99thsunset/api-account-hub/releases/tag/v1.2.4)。需要 Apple Silicon Mac 与 macOS 14 或更新版本。
+macOS 下载：[v2.0.1 应用包](https://github.com/99thsunset/api-account-hub/releases/download/v2.0.1/APIAccountHub-2.0.1-arm64.zip) · [Windows 安装包](https://github.com/99thsunset/api-account-hub/releases/download/v2.0.1/APIAccountHub-2.0.1-windows-x64-setup.exe) · [Windows 便携 ZIP](https://github.com/99thsunset/api-account-hub/releases/download/v2.0.1/APIAccountHub-2.0.1-windows-x64.zip) · [v2.0.1 统一版本说明](https://github.com/99thsunset/api-account-hub/releases/tag/v2.0.1)。需要 Apple Silicon Mac 与 macOS 14 或更新版本。
 
-批量签到期间只显示一个循环播放的队列动画；下方账号记录按签到顺序逐项出现，显示当前账号与结果，任务结束后动画停止。
+批量签到期间在应用内显示轻量动画与签到文案，下方账号记录按签到顺序逐项出现，显示当前账号与结果。
 
-Windows 10 / 11 64 位版本位于 [`windows/`](windows/README.md)，使用独立的 Electron 应用，支持多站点、多账号、多 Key、网页登录同步、签到和加密备份迁移。构建便携版使用 `cd windows && npm ci && npm run build:win`，默认产物为 `windows/dist/APIAccountHub-1.2.4-windows-x64.zip`；解压全部文件后运行 `APIAccountHub.exe`。两个平台可通过 `.iapibackup` 加密备份交换资料，网页登录会话需要重新登录。
+Windows 10 / 11 64 位版本位于 [`windows/`](windows/README.md)，使用独立的 Electron 应用，支持多站点、多账号、多 Key、网页登录同步、签到和加密备份迁移。构建便携版使用 `cd windows && npm ci && npm run build:win`，默认产物为 `windows/dist/APIAccountHub-2.0.1-windows-x64.zip`；解压全部文件后运行 `APIAccountHub.exe`。两个平台可通过 `.iapibackup` 加密备份交换资料，网页登录会话需要重新登录。
 
-Windows 下载：[v1.2.4 安装包](https://github.com/99thsunset/api-account-hub/releases/download/v1.2.4/APIAccountHub-1.2.4-windows-x64-setup.exe) · [便携 ZIP](https://github.com/99thsunset/api-account-hub/releases/download/v1.2.4/APIAccountHub-1.2.4-windows-x64.zip)。Windows 安装版启动时、每 12 小时及唤醒后检查更新，新版更新提示为可选。旧版 Windows 更新器只识别 `windows-v` 标签，因此 v0.1.x 到 v1.2.0 通过 [兼容更新](https://github.com/99thsunset/api-account-hub/releases/tag/windows-v1.2.0)完成首次升级。v1.2.0 及之后使用新版更新器，可直接检查共用 `v` 标签版本。两个平台的正式安装包、macOS appcast 与校验文件位于同一个 GitHub Release。
+Windows 下载：[v2.0.1 安装包](https://github.com/99thsunset/api-account-hub/releases/download/v2.0.1/APIAccountHub-2.0.1-windows-x64-setup.exe) · [便携 ZIP](https://github.com/99thsunset/api-account-hub/releases/download/v2.0.1/APIAccountHub-2.0.1-windows-x64.zip)。Windows 安装版启动时、每 12 小时及唤醒后检查更新，新版更新提示为可选。旧版 Windows 更新器只识别 `windows-v` 标签，因此 v0.1.x 到 v1.2.0 通过 [兼容更新](https://github.com/99thsunset/api-account-hub/releases/tag/windows-v1.2.0)完成首次升级。v1.2.0 及之后使用新版更新器，可直接检查共用 `v` 标签版本。两个平台的正式安装包、macOS appcast 与校验文件位于同一个 GitHub Release。
 
 ## 运行
 
@@ -24,13 +24,13 @@ swift run APIAccountHub
 sh scripts/build-app.sh
 ```
 
-应用包会生成在 `build/API账号聚合.app`。默认版本为 1.2.4（构建号 18），发布构建可设置 `APP_VERSION` 和 `APP_BUILD`；需要指定本机 SDK 时可设置 `MACOS_SDK_PATH`。
+应用包会生成在 `build/API账号聚合.app`。默认版本为 2.0.1（本地构建号 19），发布构建可设置 `APP_VERSION` 和 `APP_BUILD`；需要指定本机 SDK 时可设置 `MACOS_SDK_PATH`。
 
 ## 在线更新与发布
 
 应用内置 Sparkle 2.10.1，默认每天检查 GitHub Releases 的签名 appcast。也可从应用菜单或 macOS“设置”的“软件更新”中手动检查。下载更新后，Sparkle 会显示发行说明并在用户确认后安装。更新使用独立 Ed25519 密钥签名，并要求签名 appcast、验证下载包和匹配应用 Bundle ID。
 
-v1.1.3 发布时标记为 Sparkle 关键更新，不提供“跳过此版本”，旧版仍可选择稍后安装。此标记不会远程锁定旧版客户端；Windows 的应用功能门禁由独立更新器实现。v1.2.4 不添加关键更新标记，继续沿用稳定版更新通道。
+v1.1.3 发布时标记为 Sparkle 关键更新，不提供“跳过此版本”，旧版仍可选择稍后安装。此标记不会远程锁定旧版客户端；Windows 的应用功能门禁由独立更新器实现。v2.0.1 不添加关键更新标记，继续沿用稳定版更新通道。
 
 早期尚未内置 Sparkle 的版本不能在线更新。首次升级到带更新器的版本需要从 GitHub Releases 手动下载一次，之后即可在线检查和安装新版本。
 
@@ -51,11 +51,11 @@ Sparkle 私钥保存在该仓库的 Actions Secret `SPARKLE_EDDSA_PRIVATE_KEY` �
 ## 功能
 
 - 默认打开工作台看板，汇总中转站、账号、API Key 与已启用密钥数量，并可直接进入站点详情。
-- 签到期间播放 6 秒三维交接特写，并显示“一代人有一代人的领鸡蛋方式”。完成即停止；开启减少动态效果时使用静态画面。
+- 批量签到期间使用应用内轻量动画逐字展示签到文案；下方逐项显示当前账号、进度和结果，开启减少动态效果时停止动画。
 - 工作台汇总站点公告：启动时拉取，运行期间每 30 分钟检查刷新，也可手动刷新。支持同源公告接口并复用网页登录会话；失败保留上次成功内容，未适配接口会明确提示。
 - OpenMinds 公益站提供同网络领取限制指引和 VPN 设置入口；第三方 VPN 请在对应客户端中断开后重试。
-- 工作台提供在线公益站目录（星驰 API、AgentRouter、APIfuli、OpenMinds、吾爱破解-aiAPI、贾维斯公益站）入口，支持刷新、复制邀请入口或 API 地址，以及一键创建中转站。目录从公开 JSON 更新并在本机缓存，日常增删改目录无需应用发版；地址在目录界面隐藏，复制后粘贴查看。
-- 中转站顶部蓝色区域集中显示 API 地址、官网、复制和账号登录入口。余额及合计四舍五入显示整数，原始余额、汇总计算和导出保留完整精度。
+- 工作台提供在线公益站目录（星驰 API、AgentRouter、APIfuli、OpenMinds、吾爱破解-aiAPI、贾维斯公益站、OmniAi、PIRten）入口，支持刷新、复制邀请入口或 API 地址，以及一键创建中转站。目录从公开 JSON 更新并在本机缓存，日常增删改目录无需应用发版；地址在目录界面隐藏，复制后粘贴查看。
+- 工作台以紧凑的两行卡片展示站点与账号统计，卡片底部不显示 API 和官网链接；地址、复制和账号登录入口集中在站点详情。余额及合计四舍五入显示整数，原始余额、汇总计算和导出保留完整精度。
 - 添加、编辑和删除多个中转站，每个中转站维护一个官网地址和一个 API 请求地址。
 - 在每个中转站下创建多个账号，维护账号名称、登录账号和登录密码。
 - 每个账号可复制登录账号和登录密码。选择账号打开官网后，登录页面会等待输入框可用再填入已保存凭据；自动提交默认关闭。吾爱破解-aiAPI 和贾维斯公益站可按账号开启自动登录，但不会替用户勾选服务协议或绕过 CAPTCHA、Turnstile。
@@ -75,7 +75,7 @@ Sparkle 私钥保存在该仓库的 Actions Secret `SPARKLE_EDDSA_PRIVATE_KEY` �
 - 同步按同一账号下的 Key 实际值更新原记录及官网名称，保留本地启用状态和测试记录；已有的相同 Key 会合并。New API / AgentRouter 的 `/api/token/` 返回值会按站点规则补齐 `sk-` 前缀，其他 Key 接口保持原格式。同名但实际值不同的 Key 分别保存。
 - 余额同步会重新请求已识别的余额接口。New API / AgentRouter 开启金额显示时，按同源 `/api/status` 返回的 `quota_per_unit` 将原始额度换算为 USD；缺少有效换算配置时保留原始额度和单位。
 - 定时余额探测只调用同源只读余额接口，不同步 API Key 或模型目录；每个账号会显示最近探测时间与失败原因。
-- 工作台的“全站模型目录”只统计站点目录接口返回的模型；每个 API Key 的 `/models` 权限结果单独显示在账号详情中。
+- 工作台的“模型目录”展示各账号同步的模型并按名称汇总来源站点；每个 API Key 的 `/models` 权限结果单独显示在账号详情中。
 - 自动将旧版中转站资料迁入该站点的“默认账号”。登录密码和 API Key 需要在本地凭据库中重新保存。
 - 密钥列表保持掩码，复制和导出操作会按选择的范围读取凭据。
 - 可在 macOS“设置”中创建加密备份并恢复。备份包含站点资料和关联凭据，使用 AES-GCM 与 PBKDF2-HMAC-SHA256 加密；恢复前会校验密码和备份内容，并提示将替换当前资料。
@@ -97,7 +97,7 @@ Sparkle 私钥保存在该仓库的 Actions Secret `SPARKLE_EDDSA_PRIVATE_KEY` �
 
 网页登录同步没有跨中转站统一协议。内置浏览器会短暂检查官网同源 API 的 JSON `fetch` 和 XHR 响应路径及余额字段，只把符合 API Key、余额或模型特征的响应放入应用内存，优先解析网页已成功获取的数据；单条响应最多 2 MB，内存缓存最多 8 MB，并在同步成功后清除。这样可以识别路径名称不含“余额”关键词、但响应包含 `balance`、`quota` 等字段的账户接口，不会把 Key 列表中的单 Key 额度当成账号余额。Sub2API 的 `/api/v1/user/profile` 和兼容部署的 `/api/v1/auth/me` 仅在包含余额字段时用于余额同步；登录、令牌、会话和密码相关路径仍会排除。若管理页面没有加载相关数据，应用会尝试 Sub2API、New API / One API 的常见路径，或读取可选配置的同源相对接口。Sub2API Key 列表最多分页同步 1000 条，超过上限、分页失败或汇总超过 2 MB 时不会写入部分列表。回退及手动配置接口使用带当前网页登录 Cookie 的只读 GET，响应体上限为 2 MB。应用不会读取网页表单或浏览器本地存储中的凭据，也不会将捕获的响应写入磁盘或日志。HTTP 404 表示接口路径不存在，不代表登录失败。站点目录接口返回全站模型，已有 API Key 的 `/models` 检查结果只代表该 Key 可访问的模型，两者分开展示。站点若不公开完整 API Key，自动同步无法恢复其明文值。
 
-窗口支持缩放布局，工作台统计与站点概览会自适应排列，账号凭据、账号操作和密钥操作会随可用宽度切换布局。主要界面字体跟随系统文字缩放。界面采用浅色蓝白配色与毛玻璃卡片，图标使用蓝白毛玻璃底板和斜体 `iApi` 字标，并在打包时自动生成。
+窗口支持缩放布局，工作台概览与站点卡片会按可用宽度排列，宽屏为三列、较窄窗口为两列或单列。主要界面字体跟随系统文字缩放。界面采用浅色画布、白色柔阴影卡片与橙色强调，并保留深色外观；顶部和右下角有浅橙背景点缀。应用图标使用橙色底板与白色 `Api` 字标，并在打包时自动生成。
 
 ## 自动签到
 
@@ -106,7 +106,7 @@ Sparkle 私钥保存在该仓库的 Actions Secret `SPARKLE_EDDSA_PRIVATE_KEY` �
 - 自动选择会先查询已知的 New API、星驰 API、Sub2API Pro 或 APIfuli 签到状态接口，确认功能启用且当天未签到后提交一次。APIfuli 使用 `/api/v1/redeem/checkin`，通过 `checked_in` 状态确认签到结果。星驰 API 使用 Sub2API 分支协议 `/api/v1/user/checkin`，需在网页登录以建立 Bearer 会话，API Key 不能用于该管理接口。接口不适配时尝试网页操作。
 - 标准 Sub2API 官方版本没有统一的签到接口。基于它的中转站可能自定义签到路径和返回字段，应用只会自动调用已识别的协议，其他站点可用网页点击方式或配置按钮选择器。状态会区分“站点未开放签到”和“未识别签到方式”。
 - AgentRouter 通过重新登录发放额度。签到会调用站点注销接口并启动 GitHub OAuth，优先复用该账号内置浏览器的 GitHub 会话。账号资料中的开关控制是否自动填写已保存的 GitHub 用户名、密码和可选 TOTP 密钥。需要密码但未启用自动填写，或遇到 CAPTCHA、其他安全验证时，请在该账号的网页登录窗口完成操作。应用不会绕过 CAPTCHA。回调未确认当日额度时会显示“额度未确认”，不会标记为签到成功。
-- OpenMinds 公益站（`openminds.one`）使用独立的每日领取规则：先以 `GET /claim/api/status` 读取 `enabled`、`claimed_today`、`available`，确认可领后仅提交一次 `POST /claim/api/daily`。官网返回有效正数到账金额时即确认为成功；状态接口随后用于读取最新 USD 余额和恢复中断请求。自动选择、后台接口和网页点击均支持；网页点击仅操作 `/claim/` 的每日领取按钮，不领取邀请奖励。复用该账号浏览器的登录会话，适配脚本不会将登录凭据返回应用或写入导航地址。每日额度按站点规则在北京时间 0 点刷新、补足而不累积。余额已满时单独提示，不记作今日已领；使用额度后可手动重试。提交超时只回查，不重放请求、不回退网页重复点击。
+- OpenMinds 公益站（`openminds.one`）使用独立的每日领取规则：先以 `GET /claim/api/status` 读取 `enabled`、`claimed_today`、`available`，确认可领后仅提交一次 `POST /claim/api/daily`。官网返回有效正数到账金额时即确认为成功；状态接口随后用于读取最新 USD 余额和恢复中断请求。自动选择、后台接口和网页点击均支持；网页点击仅操作 `/claim/` 的每日领取按钮，不领取邀请奖励。复用该账号浏览器的登录会话，适配脚本不会将登录凭据返回应用或写入导航地址。每日额度按站点规则在北京时间 0 点刷新、补足而不累积。余额已满时单独提示，不记作今日已领；使用额度后可手动重试。提交超时只回查，不重放请求、不回退网页重复点击。当天结果待确认或额度未确认时，再次签到只调用只读状态接口核验，不重新提交领取请求。
 - 网页点击会查找官网中明确的签到按钮与入口，并检查点击后的已签到状态。特殊站点可填写官网内的相对页面路径和按钮 CSS 选择器。
 - 后台接口通过账号的隐藏浏览器会话执行同源请求。页面已发出的有效管理请求中，认证与 CSRF 请求头只在该 WebView 内存中复用，不传回应用或写入元数据。
 - 应用运行期间每分钟检查到期账号。关闭应用或电脑休眠期间会暂停，错过时间会在下次启动或唤醒后补执行当天任务。同一账号同一天只自动尝试一次，成功、失败及结果待确认状态都会持久化，手动签到可用于处理登录或验证后重试。可在 macOS“设置”中启用登录时启动应用，是否按时运行仍取决于 Mac 已登录、应用未退出且设备未休眠。

@@ -114,10 +114,10 @@ struct PreferencesView: View {
                     .fixedSize(horizontal: false, vertical: true)
 
                 SecureField("备份密码（至少 12 个字符）", text: $exportPassword)
-                    .textFieldStyle(.roundedBorder)
+                    .textFieldStyle(HubTextFieldStyle())
                     .disabled(isBusy)
                 SecureField("再次输入备份密码", text: $exportPasswordConfirmation)
-                    .textFieldStyle(.roundedBorder)
+                    .textFieldStyle(HubTextFieldStyle())
                     .disabled(isBusy)
 
                 if !exportPasswordConfirmation.isEmpty && exportPassword != exportPasswordConfirmation {
@@ -138,7 +138,7 @@ struct PreferencesView: View {
                 Divider()
 
                 SecureField("恢复备份密码", text: $importPassword)
-                    .textFieldStyle(.roundedBorder)
+                    .textFieldStyle(HubTextFieldStyle())
                     .disabled(isBusy)
 
                 HStack {
@@ -189,9 +189,14 @@ struct PreferencesView: View {
             }
         }
         .formStyle(.grouped)
-        .preferredColorScheme(.light)
+        .buttonStyle(HubButtonStyle())
+        .scrollContentBackground(.hidden)
+        .safeAreaInset(edge: .top, spacing: 0) {
+            HubSheetHeading(title: "设置与备份", symbol: "gearshape.fill")
+                .padding(.bottom, 12)
+        }
+        .background { HubBackdrop() }
         .tint(HubTheme.accent)
-        .padding(.top, 8)
         .frame(minWidth: 520, idealWidth: 580, minHeight: 560, idealHeight: 640)
         .confirmationDialog(
             "替换当前所有资料？",

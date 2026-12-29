@@ -22,7 +22,8 @@ async function fetchPortalAnnouncements(expectedOrigin, websiteURL) {
         }).replace(/\r\n?/g, '\n').replace(/\n{3,}/g, '\n\n').trim().slice(0, maximum);
     const date = (value) => {
         if (value == null || value === '') return null;
-        const parsed = new Date(typeof value === 'number' ? value * 1000 : value);
+        const timestamp = typeof value === 'string' && /^[0-9]{10,13}$/.test(value) ? Number(value) : value;
+        const parsed = new Date(typeof timestamp === 'number' && timestamp < 1e12 ? timestamp * 1000 : timestamp);
         return Number.isFinite(parsed.getTime()) ? parsed.toISOString() : null;
     };
     const prefix = website.pathname.replace(/\/+$/, '');
@@ -95,9 +96,10 @@ async function fetchPortalAnnouncements(expectedOrigin, websiteURL) {
                 items.push({ id, title: plainText(record.title, 200) || '站点公告',
                     content: plainText(record.content, 12000),
                     publishedAt: date(record.published_at ?? record.created_at ?? record.starts_at) });
-                if (items.length === 20) break;
             }
-            return reply('succeeded', items);
+            // A pinned or unordered feed may put the newest announcement after the cache limit.
+            items.sort((a, b) => (b.publishedAt || '').localeCompare(a.publishedAt || ''));
+            return reply('succeeded', items.slice(0, 20));
         } catch (error) {
             failure = error?.message === 'oversized' ? '公告响应超过 512 KB，已停止读取。'
                 : controller.signal.aborted ? '公告读取超时，请检查网络后刷新。' : '公告读取失败，请检查网络后刷新。';

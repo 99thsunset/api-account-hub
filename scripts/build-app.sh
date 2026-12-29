@@ -2,14 +2,14 @@
 set -eu
 
 project_root=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
-app_bundle="$project_root/build/API账号聚合.app"
+app_bundle="${APP_OUTPUT_DIR:-$project_root/build}/API账号聚合.app"
 contents_directory="$app_bundle/Contents"
 executable_directory="$contents_directory/MacOS"
 resource_directory="$contents_directory/Resources"
 framework_directory="$contents_directory/Frameworks"
 iconset_directory="$project_root/.build/APIAccountHub.iconset"
-app_version=${APP_VERSION:-1.2.4}
-app_build=${APP_BUILD:-18}
+app_version=${APP_VERSION:-2.0.1}
+app_build=${APP_BUILD:-19}
 
 cd "$project_root"
 case "$app_version" in
@@ -25,13 +25,24 @@ case "$app_build" in
         ;;
 esac
 
-if [ -n "${MACOS_SDK_PATH:-}" ]; then
-    swift build --sdk "$MACOS_SDK_PATH" -c release --product APIAccountHub --triple arm64-apple-macosx14.0
-    build_directory=$(swift build --sdk "$MACOS_SDK_PATH" --show-bin-path -c release --product APIAccountHub --triple arm64-apple-macosx14.0)
-else
-    swift build -c release --product APIAccountHub --triple arm64-apple-macosx14.0
-    build_directory=$(swift build --show-bin-path -c release --product APIAccountHub --triple arm64-apple-macosx14.0)
+set -- -c release --product APIAccountHub --triple arm64-apple-macosx14.0
+# The standalone Swift 6.4 command line tools omit the new SwiftUI state macro.
+# Use the installed 26.x SDK in that configuration. Full Xcode keeps its default.
+developer_dir=$(xcode-select -p)
+if [ "$developer_dir" = /Library/Developer/CommandLineTools ] &&
+    [ -d "$developer_dir/SDKs/MacOSX26.sdk" ]; then
+    case "$(xcrun --sdk macosx --show-sdk-version)" in
+        27.*)
+            MACOS_SDK_PATH=${MACOS_SDK_PATH:-"$developer_dir/SDKs/MacOSX26.sdk"}
+            set -- --build-system native "$@"
+            ;;
+    esac
 fi
+if [ -n "${MACOS_SDK_PATH:-}" ]; then
+    set -- --sdk "$MACOS_SDK_PATH" "$@"
+fi
+swift build "$@"
+bin_directory=$(swift build "$@" --show-bin-path)
 sparkle_framework=$(find "$project_root/.build/artifacts" \
     -type d -path '*/Sparkle.xcframework/macos-arm64_x86_64/Sparkle.framework' -print -quit)
 if [ -z "$sparkle_framework" ]; then
@@ -47,27 +58,28 @@ case "$sparkle_public_key" in
 esac
 
 mkdir -p "$executable_directory"
-cp "$build_directory/APIAccountHub" "$executable_directory/APIAccountHub"
+cp "$bin_directory/APIAccountHub" "$executable_directory/APIAccountHub"
 mkdir -p "$resource_directory" "$framework_directory" "$iconset_directory"
 ditto "$sparkle_framework" "$framework_directory/Sparkle.framework"
-resource_bundle="$build_directory/APIAccountHub_APIAccountHub.bundle"
+resource_bundle="$bin_directory/APIAccountHub_APIAccountHub.bundle"
 if [ ! -d "$resource_bundle" ]; then
-    printf 'SwiftPM 构建目录中未找到应用资源包。\n' >&2
+    printf 'SwiftPM 资源目录不存在：%s\n' "$resource_bundle" >&2
     exit 1
 fi
-ditto "$resource_bundle" "$resource_directory/$(basename "$resource_bundle")"
+ditto "$resource_bundle" "$resource_directory/APIAccountHub_APIAccountHub.bundle"
 for resource in \
     PortalCheckIn.js \
     PortalLogin.js \
     AgentRouterGitHubLogin.js \
-    PortalAnnouncements.js \
-    egg-handoff-loading.mp4 \
-    egg-handoff-loading-poster.jpg \
-    api-queue-checkin.mp4 \
-    api-queue-checkin-poster.jpg \
-    egg-loading-credits.txt; do
+    PortalAnnouncements.js; do
     cp "$project_root/Sources/APIAccountHub/Resources/$resource" "$resource_directory/$resource"
     cmp "$project_root/Sources/APIAccountHub/Resources/$resource" "$resource_directory/$resource"
+done
+
+# SwiftPM and ditto can retain resources from a previous incremental build.
+for retired in egg-handoff-loading.mp4 egg-handoff-loading-poster.jpg \
+    api-queue-checkin.mp4 api-queue-checkin-poster.jpg egg-loading-credits.txt; do
+    rm -f "$resource_directory/$retired" "$resource_directory/APIAccountHub_APIAccountHub.bundle/$retired"
 done
 
 icon_source="$iconset_directory/icon_512x512@2x.png"

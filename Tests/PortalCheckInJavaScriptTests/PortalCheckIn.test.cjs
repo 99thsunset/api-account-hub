@@ -406,10 +406,12 @@ test('already completed, disabled and malformed status never submit', async () =
 
 test('authentication errors do not cause a POST', async () => {
     const { api, calls } = harness({
-        'GET /api/user/checkin': { status: 401 },
-        'GET /api/v1/redeem/checkin/status': { status: 401 }
+        'GET /api/user/checkin': { status: 401, body: { success: false, message: 'Unauthorized, invalid access token' } },
+        'GET /api/v1/redeem/checkin/status': { status: 401, body: { success: false, message: 'Unauthorized, invalid access token' } }
     });
-    assert.equal((await api.background('')).status, 'needsLogin');
+    const result = await api.background('');
+    assert.equal(result.status, 'needsLogin');
+    assert.equal(result.allowPageFallback, false);
     assert.equal(calls.some((call) => call.method === 'POST'), false);
 });
 
@@ -442,6 +444,91 @@ test('an uncertain submission is checked with GET and never replayed', async () 
     assert.notEqual(result.allowPageFallback, true);
     assert.equal(calls.filter((call) => call.method === 'POST').length, 1);
     assert.equal(calls.filter((call) => call.path === '/api/user/checkin' && call.method === 'GET').length, 2);
+});
+
+test('only transient failures before submission carry a reload hint', async () => {
+    const timeout = Object.assign(new Error('fixture'), { name: 'TimeoutError' });
+    for (const [route, issue] of [[timeout, 'networkTimeout'], [{ status: 504 }, 'networkTimeout'],
+        [new Error('fixture'), 'networkFailure'], [{ status: 503 }, 'networkFailure']]) {
+        for (const [origin, routes] of [
+            ['https://portal.example', { 'GET /api/user/checkin': route }],
+            ['https://portal.example', { 'GET /api/user/checkin': newAPIStatus(), 'GET /api/status': route }],
+            [openMindsOrigin, { 'GET /claim/api/status': route }]
+        ]) {
+            const { api, calls } = harness(routes, {}, origin);
+            const reply = await api.background('');
+            assert.equal(reply.status, 'failed');
+            assert.equal(reply.issue, issue);
+            assert.equal(reply.retryableLoad, true);
+            assert.notEqual(reply.allowPageFallback, true);
+            assert.ok(calls.every((call) => call.method === 'GET'));
+        }
+        const { api, calls } = harness({ 'GET /api/user/checkin': newAPIStatus(), 'POST /api/user/checkin': route });
+        const reply = await api.background('');
+        assert.equal(reply.status, 'uncertain');
+        assert.equal(reply.issue, issue);
+        assert.notEqual(reply.retryableLoad, true);
+        assert.notEqual(reply.allowPageFallback, true);
+        assert.equal(calls.filter((call) => call.method === 'POST').length, 1);
+    }
+});
+
+test('verification handles stale and confirmed states across protocols without a write or a button click', async () => {
+    const cases = [
+        ['https://portal.example', '/console/api/user/checkin', newAPIStatus],
+        ['https://portal.example', '/api/v1/user/checkin', (checked) => ({ status: 200, body: { code: 0, data: { enabled: true, claimed_today: checked } } })],
+        ['https://portal.example', '/api/v1/redeem/checkin/status', (checked) => ({ status: 200, body: { code: 0, data: { enabled: true, checked_in_today: checked } } })],
+        ['https://portal.example', '/api/v1/redeem/checkin', (checked) => ({ status: 200, body: { code: 0, data: { enabled: true, checked_in: checked } } })],
+        [openMindsOrigin, '/claim/api/status', (checked) => openMindsStatus({ claimed_today: checked, balance: 20 })]
+    ];
+    for (const [origin, path, status] of cases) {
+        let checked = false;
+        let clicks = 0;
+        const button = control('签到', () => clicks++);
+        const { api, calls } = harness({ ['GET ' + path]: () => status(checked) }, { controls: [button], '#b1': [button] }, origin);
+        const pending = await api.verify('/console');
+        assert.equal(pending.status, 'uncertain');
+        assert.notEqual(pending.allowPageFallback, true);
+        checked = true;
+        const confirmed = await api.verify('/console');
+        assert.equal(confirmed.status, 'alreadyCompleted');
+        if (origin === openMindsOrigin) assert.equal(confirmed.balanceValue, '20');
+        assert.equal(clicks, 0);
+        assert.ok(calls.every((call) => call.method === 'GET'));
+    }
+});
+
+test('recovery keeps login and network errors pending and refuses OAuth or page fallback', async () => {
+    for (const [route, issue] of [[{ status: 401 }, 'needsLogin'], [{ status: 504 }, 'networkTimeout'], [{ status: 404 }, undefined]]) {
+        const { api, calls } = harness({ 'GET /api/user/checkin': route }, {}, 'https://agentrouter.org');
+        const result = await api.verify('');
+        assert.equal(result.status, 'uncertain');
+        assert.equal(result.issue, issue);
+        assert.notEqual(result.retryableLoad, true);
+        assert.notEqual(result.allowPageFallback, true);
+        assert.ok(calls.every((call) => call.method === 'GET' && !call.path.includes('logout')));
+    }
+    const changed = harness();
+    changed.location.origin = 'https://other.example';
+    assert.equal((await changed.api.verify('')).issue, 'needsLogin');
+    assert.equal(changed.calls.length, 0);
+});
+
+test('a login page after a click remains uncertain until the page confirms completion', async () => {
+    let clicks = 0;
+    const elements = { notices: [control('签到成功')] };
+    const button = control('签到', () => { clicks++; elements.login = [control('password')]; });
+    elements.controls = [button];
+    const { api, calls } = harness({}, elements);
+    const result = await api.page('', true);
+    assert.equal(result.status, 'uncertain');
+    assert.equal(result.issue, 'needsLogin');
+    elements.login = [];
+    assert.equal((await api.verify('')).status, 'uncertain');
+    button.innerText = '今日已签到';
+    assert.equal((await api.verify('')).status, 'alreadyCompleted');
+    assert.equal(clicks, 1);
+    assert.ok(calls.every((call) => call.method === 'GET'));
 });
 
 test('HTTP 200 with a business error is not a successful check-in', async () => {

@@ -1,451 +1,356 @@
-import AppKit
 import SwiftUI
+
+struct WorkbenchSelection {
+    enum Section: String, CaseIterable {
+        case providers = "中转站"
+        case announcements = "站点公告"
+        case models = "模型目录"
+
+        var symbol: String {
+            switch self {
+            case .providers: "server.rack"
+            case .announcements: "megaphone.fill"
+            case .models: "square.stack.3d.up.fill"
+            }
+        }
+
+        var prompt: String {
+            switch self {
+            case .providers: "搜索站点、账号或 Key 名称"
+            case .announcements: "搜索站点或公告"
+            case .models: "搜索模型或站点"
+            }
+        }
+    }
+
+    var section = Section.providers
+    var scope = WorkbenchFilter.Scope.all
+    var queries: [Section: String] = [:]
+}
 
 struct WorkbenchDashboardView: View {
     @ObservedObject var store: AccountStore
-    let providers: [RelayProvider]
+    @Binding var selection: WorkbenchSelection
     let onSelectProvider: (UUID) -> Void
     let onOpenCommunitySites: () -> Void
     let onAddProvider: () -> Void
     let onBatchCheckIn: () -> Void
-    let onBatchBalanceProbe: () -> Void
     let batchCheckInProgress: BatchCheckInProgress?
+    let onBatchBalanceProbe: () -> Void
     let isBatchBalanceProbeRunning: Bool
-    let hasActiveBalanceProbe: Bool
     let batchBalanceProbeMessage: String?
     let batchBalanceProbeError: String?
+    @AppStorage("workbench.providerList") private var usesList = false
+    @State private var columnCount = 3
+
+    private var showsPending: Bool { selection.section == .providers && selection.scope == .pending }
+
+    private var query: Binding<String> {
+        let section = selection.section
+        return Binding(
+            get: { selection.queries[section, default: ""] },
+            set: { selection.queries[section] = $0 }
+        )
+    }
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 28) {
+            VStack(alignment: .leading, spacing: 32) {
                 header
-                summaryRibbon
-                providersSection
-                SiteAnnouncementsView(store: store, onSelectProvider: onSelectProvider)
-                modelsSection
+                if let error = batchBalanceProbeError {
+                    Label(batchBalanceProbeMessage ?? error, systemImage: "exclamationmark.circle.fill")
+                        .foregroundStyle(.red)
+                        .help(error)
+                } else if let message = batchBalanceProbeMessage {
+                    Label(message, systemImage: "checkmark.circle.fill").foregroundStyle(.secondary)
+                }
+                if !store.providers.isEmpty {
+                    HubSummary(providers: store.providers, showsPending: showsPending) {
+                        let scope: WorkbenchFilter.Scope = showsPending ? .all : .pending
+                        selection.section = .providers
+                        selection.scope = scope
+                    }
+                }
+                VStack(alignment: .leading, spacing: 20) {
+                    sectionControls
+                    switch selection.section {
+                    case .providers:
+                        providersSection
+                    case .announcements:
+                        SiteAnnouncementsView(store: store, search: query, onSelectProvider: onSelectProvider)
+                    case .models:
+                        modelsSection
+                    }
+                }
             }
-            .padding(.horizontal, 24)
-            .padding(.top, 28)
-            .padding(.bottom, 34)
-            .frame(maxWidth: 1120, alignment: .leading)
-            .frame(maxWidth: .infinity, alignment: .top)
+            .hubPage()
         }
-        .background(HubTheme.canvas)
     }
 
     private var header: some View {
         ViewThatFits(in: .horizontal) {
-            HStack(alignment: .center, spacing: 16) {
-                headerTitle
-                    .fixedSize(horizontal: true, vertical: false)
-                Spacer(minLength: 8)
-                headerActions
-                    .fixedSize(horizontal: true, vertical: false)
+            HStack(spacing: 16) {
+                heading
+                Spacer(minLength: 0)
+                actions.fixedSize()
             }
-            .frame(maxWidth: .infinity)
-
             VStack(alignment: .leading, spacing: 12) {
-                headerTitle
-                HStack {
-                    Spacer(minLength: 0)
-                    headerActions
-                }
+                heading
+                actions
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
         }
     }
 
-    private var headerActions: some View {
-        VStack(alignment: .trailing, spacing: 6) {
-            HStack(spacing: 8) {
-                Button(action: onBatchCheckIn) {
-                    if let progress = batchCheckInProgress, progress.isRunning {
-                        Label("签到进度 \(progress.completedCount)/\(progress.items.count)", systemImage: "calendar.badge.clock")
-                    } else {
-                        Label("批量签到", systemImage: "calendar.badge.checkmark")
-                    }
-                }
-                .buttonStyle(.bordered)
-                .tint(HubTheme.accent)
-                .controlSize(.regular)
-                .disabled(providers.flatMap(\.accounts).isEmpty)
+    private var heading: some View {
+        HubPageTitle(title: "工作台").fixedSize()
+    }
 
-                Button(action: onBatchBalanceProbe) {
-                    if isBatchBalanceProbeRunning {
-                        ProgressView()
-                            .controlSize(.small)
+    private var actions: some View {
+        HStack(spacing: HubTheme.Layout.controlSpacing) {
+            Button(action: onBatchBalanceProbe) {
+                if isBatchBalanceProbeRunning {
+                    HStack {
+                        ProgressView().controlSize(.small)
                         Text("正在探测余额")
-                    } else {
-                        Label("批量探测余额", systemImage: "arrow.clockwise.circle")
+                    }
+                } else {
+                    Label("批量探测余额", systemImage: "arrow.clockwise.circle")
+                }
+            }
+            .disabled(isBatchBalanceProbeRunning || !store.probingBalanceAccountIDs.isEmpty
+                      || !store.providers.contains { $0.websiteURL != nil && !$0.accounts.isEmpty })
+            .help("探测所有已配置官网的账号余额")
+            Button(action: onBatchCheckIn) {
+                if let progress = batchCheckInProgress, progress.isRunning {
+                    Label("签到进度 \(progress.completedCount)/\(progress.items.count)", systemImage: "calendar.badge.clock")
+                } else {
+                    Label("批量签到", systemImage: "calendar.badge.checkmark")
+                }
+            }
+            .disabled(!store.providers.contains { !$0.accounts.isEmpty })
+            .help("默认勾选中转站筛选结果中可签到的账号")
+            Button(action: onAddProvider) {
+                Label("添加中转站", systemImage: "plus")
+            }
+            .buttonStyle(HubButtonStyle(primary: true))
+        }
+        .buttonStyle(HubButtonStyle())
+    }
+
+    private var sectionControls: some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 14) {
+                sections
+                Spacer(minLength: 0)
+                filters.frame(minWidth: 340, maxWidth: 430)
+            }
+            VStack(alignment: .leading, spacing: 12) {
+                sections
+                filters
+            }
+        }
+    }
+
+    private var sections: some View {
+        HStack(spacing: 8) {
+            ForEach(WorkbenchSelection.Section.allCases, id: \.self) { section in
+                Button(section.rawValue) { selection.section = section }
+                    .buttonStyle(HubButtonStyle(primary: selection.section == section))
+                    .accessibilityAddTraits(selection.section == section ? .isSelected : [])
+            }
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("工作台内容")
+        .fixedSize()
+        .frame(minHeight: HubTheme.Layout.controlHeight)
+    }
+
+    private var filters: some View {
+        HStack(spacing: HubTheme.Layout.controlSpacing) {
+            HubSearchField(prompt: selection.section.prompt, text: query)
+                .onSubmit {
+                    guard selection.section == .providers else { return }
+                    let filter = WorkbenchFilter(query.wrappedValue, scope: selection.scope)
+                    if !filter.query.isEmpty, let first = store.providers.first(where: filter.matches) {
+                        onSelectProvider(first.id)
                     }
                 }
-                .buttonStyle(.bordered)
-                .tint(HubTheme.accent)
-                .controlSize(.regular)
-                .disabled(isBatchBalanceProbeRunning || hasActiveBalanceProbe || !hasBalanceProbeAccounts)
-
-                Button(action: onOpenCommunitySites) {
-                    Label("公益站目录", systemImage: "heart.text.square")
-                        .modifier(HubTheme.scaledFont(size: 12, weight: .semibold))
-                }
-                .buttonStyle(.bordered)
-                .tint(HubTheme.accent)
-                .controlSize(.regular)
-
-                addProviderButton
-            }
-            .modifier(HubTheme.scaledFont(size: 12, weight: .semibold))
-
-            if let batchBalanceProbeError {
-                Label(batchBalanceProbeMessage ?? batchBalanceProbeError, systemImage: "exclamationmark.circle.fill")
-                    .modifier(HubTheme.scaledFont(size: 10, weight: .medium))
-                    .foregroundStyle(.red)
-                    .lineLimit(1)
-                    .help(batchBalanceProbeError)
-            } else if let batchBalanceProbeMessage {
-                Label(batchBalanceProbeMessage, systemImage: "checkmark.circle.fill")
-                    .modifier(HubTheme.scaledFont(size: 10, weight: .medium))
-                    .foregroundStyle(.green)
-                    .lineLimit(1)
-                    .help(batchBalanceProbeMessage)
-            }
-        }
-    }
-
-    private var headerTitle: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text("工作台")
-                .modifier(HubTheme.scaledFont(size: 29, weight: .semibold, design: .rounded))
-                .foregroundStyle(.primary)
-
-            Text("中转站、账号与 API Key，一处管理。")
-                .modifier(HubTheme.scaledFont(size: 12, weight: .medium))
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
-        }
-    }
-
-    private var addProviderButton: some View {
-        Button(action: onAddProvider) {
-            Label("添加中转站", systemImage: "plus")
-                .modifier(HubTheme.scaledFont(size: 12, weight: .semibold))
-                .padding(.horizontal, 2)
-        }
-        .buttonStyle(.borderedProminent)
-        .tint(HubTheme.accent)
-        .controlSize(.regular)
-    }
-
-    private var summaryRibbon: some View {
-        LazyVGrid(
-            columns: Array(repeating: GridItem(.flexible(minimum: 70), spacing: 12), count: 5),
-            alignment: .leading,
-            spacing: 12
-        ) {
-            ForEach(metrics) { metric in
-                DashboardMetricView(metric: metric)
-            }
-        }
-        .padding(.horizontal, 20)
-        .padding(.vertical, 20)
-        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
-        .overlay {
-            RoundedRectangle(cornerRadius: 20, style: .continuous)
-                .strokeBorder(HubTheme.separator.opacity(0.68), lineWidth: 1)
-        }
-    }
-
-    private var modelsSection: some View {
-        let models = Array(Set(providers.flatMap(\.accounts).flatMap(\.syncedModels))).sorted()
-        return VStack(alignment: .leading, spacing: 13) {
-            HStack(spacing: 9) {
-                Text("全站模型目录")
-                    .modifier(HubTheme.scaledFont(size: 19, weight: .semibold, design: .rounded))
-                Text(models.count.formatted())
-                    .modifier(HubTheme.scaledFont(size: 11, weight: .semibold, design: .rounded))
-                    .monospacedDigit()
-                    .foregroundStyle(HubTheme.accent)
-                Spacer()
-            }
-
-            if models.isEmpty {
-                Text("登录账号并配置站点模型目录接口后，模型会汇总显示在这里。")
-                    .modifier(HubTheme.scaledFont(size: 11, weight: .medium))
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(17)
-                    .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 17, style: .continuous))
-            } else {
-                LazyVGrid(
-                    columns: [GridItem(.adaptive(minimum: 150, maximum: 270), spacing: 9)],
-                    alignment: .leading,
-                    spacing: 9
-                ) {
-                    ForEach(models, id: \.self) { model in
-                        Text(model)
-                            .modifier(HubTheme.scaledFont(size: 10, weight: .medium, design: .monospaced))
-                            .lineLimit(1)
-                            .truncationMode(.middle)
-                            .textSelection(.enabled)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .padding(.horizontal, 11)
-                            .padding(.vertical, 9)
-                            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 11, style: .continuous))
-                            .overlay {
-                                RoundedRectangle(cornerRadius: 11, style: .continuous)
-                                    .strokeBorder(HubTheme.separator.opacity(0.52), lineWidth: 1)
-                            }
-                    }
-                }
-            }
-        }
-    }
-
-    private var providersSection: some View {
-        VStack(alignment: .leading, spacing: 15) {
-            HStack(alignment: .center, spacing: 12) {
-                Text("中转站")
-                    .modifier(HubTheme.scaledFont(size: 19, weight: .semibold, design: .rounded))
-
-                Text(providers.count.formatted())
-                    .modifier(HubTheme.scaledFont(size: 11, weight: .semibold, design: .rounded))
-                    .monospacedDigit()
-                    .foregroundStyle(HubTheme.accent)
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 4)
-                    .background(HubTheme.accent.opacity(0.09), in: Capsule())
-
-                Spacer(minLength: 8)
-            }
-
-            if providers.isEmpty {
-                emptyProvidersState
-            } else {
-                LazyVGrid(
-                    columns: [GridItem(.adaptive(minimum: 210, maximum: 320), spacing: 12)],
-                    alignment: .leading,
-                    spacing: 14
-                ) {
-                    ForEach(providers) { provider in
-                        ProviderOverviewCard(provider: provider) {
-                            onSelectProvider(provider.id)
+            if selection.section == .providers {
+                Menu {
+                    Picker("账号状态", selection: $selection.scope) {
+                        ForEach(WorkbenchFilter.Scope.allCases, id: \.self) { scope in
+                            Text(scope.rawValue).tag(scope)
                         }
                     }
+                } label: {
+                    Label(selection.scope.rawValue, systemImage: selection.scope == .all
+                          ? "line.3.horizontal.decrease.circle" : "line.3.horizontal.decrease.circle.fill")
+                }
+                .menuStyle(.borderlessButton)
+                .fixedSize()
+                .frame(minHeight: HubTheme.Layout.controlHeight)
+                .help("按账号状态筛选中转站")
+                Button { usesList.toggle() } label: {
+                    Image(systemName: usesList ? "square.grid.2x2" : "list.bullet")
+                }
+                .buttonStyle(HubButtonStyle(iconOnly: true))
+                .accessibilityLabel(usesList ? "切换为卡片视图" : "切换为列表视图")
+                .help(usesList ? "切换为卡片视图" : "切换为列表视图")
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var providersSection: some View {
+        let filter = WorkbenchFilter(query.wrappedValue, scope: selection.scope)
+        let providers = store.providers.filter(filter.matches)
+        if store.providers.isEmpty {
+            ContentUnavailableView {
+                Label("添加第一个中转站", systemImage: "server.rack")
+            } description: {
+                Text("填写官网和 API 地址，或从公益站目录中选择站点。")
+            } actions: {
+                Button("浏览公益站目录", action: onOpenCommunitySites)
+                    .buttonStyle(HubButtonStyle())
+            }
+            .frame(maxWidth: .infinity, minHeight: 250)
+            .hubPanel()
+        } else if providers.isEmpty {
+            HubNoMatches {
+                query.wrappedValue = ""
+                selection.scope = .all
+            }
+        } else {
+            let spacing: CGFloat = 24
+            let column = GridItem(.flexible(), spacing: spacing, alignment: .top)
+            LazyVGrid(columns: Array(repeating: column, count: usesList ? 1 : columnCount), spacing: spacing) {
+                ForEach(providers) { provider in
+                    ProviderOverviewRow(provider: provider, usesList: usesList) { onSelectProvider(provider.id) }
                 }
             }
+            .onGeometryChange(for: Int.self) { geometry in
+                min(3, max(1, Int((geometry.size.width + spacing) / (360 + spacing))))
+            } action: { columnCount = $0 }
         }
     }
 
-    private var emptyProvidersState: some View {
-        emptyProviderDescription
-        .padding(18)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 19, style: .continuous))
-        .overlay {
-            RoundedRectangle(cornerRadius: 19, style: .continuous)
-                .strokeBorder(HubTheme.separator.opacity(0.68), lineWidth: 1)
-        }
-    }
-
-    private var emptyProviderDescription: some View {
-        HStack(spacing: 15) {
-            Image(systemName: "server.rack")
-                .modifier(HubTheme.scaledFont(size: 21, weight: .medium))
-                .foregroundStyle(HubTheme.accent)
-                .frame(width: 48, height: 48)
-                .background(HubTheme.accent.opacity(0.09), in: RoundedRectangle(cornerRadius: 15, style: .continuous))
-                .accessibilityHidden(true)
-
-            VStack(alignment: .leading, spacing: 4) {
-                Text("还没有中转站")
-                    .modifier(HubTheme.scaledFont(size: 13, weight: .semibold))
-                Text("使用工作台上方的“添加中转站”开始整理账号与密钥。")
-                    .modifier(HubTheme.scaledFont(size: 11))
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
+    @ViewBuilder
+    private var modelsSection: some View {
+        let filter = WorkbenchFilter(query.wrappedValue)
+        let catalog = CatalogModel.collect(from: store.providers)
+        let results = catalog.filter { filter.matches($0.name) || $0.providers.contains { filter.matches($0.name) } }
+        if catalog.isEmpty {
+            ContentUnavailableView("暂无站点模型", systemImage: "square.stack.3d.up",
+                                   description: Text("网页登录后同步站点模型目录，即可按模型查找中转站。"))
+        } else if results.isEmpty {
+            HubNoMatches { query.wrappedValue = "" }
+        } else {
+            Label("\(results.count) 个站点模型 · 各 Key 的可用模型见账号详情", systemImage: "square.stack.3d.up.fill")
+                .font(.callout).foregroundStyle(.secondary)
+            LazyVStack(spacing: 0) {
+                ForEach(results) { model in
+                    if model.id != results.first?.id { Divider() }
+                    HStack(spacing: 12) {
+                        Text(model.name)
+                            .font(.system(.body, design: .monospaced))
+                            .textSelection(.enabled)
+                            .lineLimit(2)
+                            .truncationMode(.middle)
+                            .help(model.name)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                        HubCopyButton(title: "复制模型名称", value: model.name, iconOnly: true)
+                        Menu {
+                            ForEach(model.providers) { provider in
+                                Button(provider.name) { onSelectProvider(provider.id) }
+                            }
+                        } label: {
+                            Label("\(model.providers.count) 个站点", systemImage: "server.rack")
+                        }
+                        .fixedSize()
+                    }
+                    .padding(.vertical, 9)
+                }
             }
-        }
-    }
-
-    private var metrics: [DashboardMetric] {
-        let keys = providers.flatMap(\.accounts).flatMap(\.keys)
-        let accounts = providers.flatMap(\.accounts)
-
-        return [
-            DashboardMetric(title: "中转站", value: providers.count.formatted()),
-            DashboardMetric(title: "账号", value: accounts.count.formatted()),
-            DashboardMetric(title: "API Key", value: keys.count.formatted()),
-            DashboardMetric(title: "已启用 Key", value: keys.filter(\.isEnabled).count.formatted()),
-            DashboardMetric(title: "余额合计", value: BalanceSummary.text(for: accounts))
-        ]
-    }
-
-    private var hasBalanceProbeAccounts: Bool {
-        providers.contains { provider in
-            provider.websiteURL != nil && !provider.accounts.isEmpty
+            .padding(.horizontal, HubTheme.Layout.cardPadding)
+            .hubPanel()
         }
     }
 }
 
-private struct DashboardMetric: Identifiable {
-    let title: String
-    let value: String
-
-    var id: String { title }
-}
-
-private struct DashboardMetricView: View {
-    let metric: DashboardMetric
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text(metric.value)
-                .modifier(HubTheme.scaledFont(
-                    size: metric.title == "余额合计" ? 13 : 23,
-                    weight: .semibold,
-                    design: .rounded
-                ))
-                .monospacedDigit()
-                .foregroundStyle(HubTheme.accent)
-                .contentTransition(.numericText())
-                .lineLimit(1)
-                .truncationMode(.tail)
-                .minimumScaleFactor(metric.title == "余额合计" ? 0.55 : 0.75)
-                .help(metric.value)
-
-            Text(metric.title)
-                .modifier(HubTheme.scaledFont(size: 11, weight: .medium))
-                .foregroundStyle(.secondary)
-        }
-        .frame(maxWidth: .infinity, minHeight: 50, alignment: .leading)
-        .accessibilityElement(children: .combine)
-    }
-}
-
-private struct ProviderOverviewCard: View {
+private struct ProviderOverviewRow: View {
     let provider: RelayProvider
+    let usesList: Bool
     let action: () -> Void
 
-    @State private var copiedAddressIdentifier: String?
-    @State private var copyErrorMessage: String?
-
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Button(action: action) {
-                HStack(spacing: 10) {
-                    Image(systemName: "server.rack")
-                        .modifier(HubTheme.scaledFont(size: 15, weight: .medium))
-                        .foregroundStyle(HubTheme.accent)
-                        .frame(width: 34, height: 34)
-                        .background(HubTheme.accent.opacity(0.09), in: RoundedRectangle(cornerRadius: 11, style: .continuous))
-                        .accessibilityHidden(true)
-
-                    Text(provider.name)
-                        .modifier(HubTheme.scaledFont(size: 13, weight: .semibold))
-                        .foregroundStyle(.primary)
-                        .lineLimit(1)
-
-                    Spacer(minLength: 2)
-
-                    Image(systemName: "chevron.right")
-                        .modifier(HubTheme.scaledFont(size: 9, weight: .semibold))
-                        .foregroundStyle(.tertiary)
-                        .accessibilityHidden(true)
-                }
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel("打开\(provider.name)")
-
-            addressRow(title: "API", value: provider.baseURL, identifier: "api")
-            addressRow(title: "官网", value: provider.websiteURL ?? "未填写", identifier: "website", isCopyable: provider.websiteURL != nil)
-
-            Divider()
-
-            HStack(spacing: 9) {
-                overviewMetric(value: provider.accounts.count, label: "账号")
-                overviewMetric(value: allKeys.count, label: "API Key")
-                Spacer(minLength: 0)
-            }
-
-            Text(BalanceSummary.text(for: provider.accounts))
-                .modifier(HubTheme.scaledFont(size: 10, weight: .medium))
-                .foregroundStyle(.secondary)
-                .lineLimit(1)
-                .truncationMode(.tail)
-                .help(BalanceSummary.text(for: provider.accounts))
-        }
-        .padding(13)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 17, style: .continuous))
-        .overlay {
-            RoundedRectangle(cornerRadius: 17, style: .continuous)
-                .strokeBorder(HubTheme.separator.opacity(0.68), lineWidth: 1)
-        }
-        .shadow(color: HubTheme.accent.opacity(0.055), radius: 12, y: 4)
-        .alert(
-            "复制失败",
-            isPresented: Binding(
-                get: { copyErrorMessage != nil },
-                set: { if !$0 { copyErrorMessage = nil } }
-            )
-        ) {
-            Button("好", role: .cancel) { copyErrorMessage = nil }
-        } message: {
-            Text(copyErrorMessage ?? "请重试。")
-        }
-    }
-
-    private func addressRow(title: String, value: String, identifier: String, isCopyable: Bool = true) -> some View {
-        HStack(spacing: 7) {
-            Text(title)
-                .modifier(HubTheme.scaledFont(size: 9, weight: .semibold))
-                .foregroundStyle(.secondary)
-                .frame(width: 28, alignment: .leading)
-
-            Text(value)
-                .modifier(HubTheme.scaledFont(size: 9, weight: .medium, design: .monospaced))
-                .foregroundStyle(.secondary)
-                .lineLimit(1)
-                .truncationMode(.middle)
-                .textSelection(.enabled)
-                .help(value)
-                .frame(maxWidth: .infinity, alignment: .leading)
-
-            if isCopyable {
-                Button(copiedAddressIdentifier == identifier ? "已复制" : "复制") {
-                    NSPasteboard.general.clearContents()
-                    guard NSPasteboard.general.setString(value, forType: .string) else {
-                        copyErrorMessage = "无法复制\(title)地址。"
-                        return
+        let balances = BalanceSummary.totals(in: provider.accounts)
+        Button(action: action) {
+            if usesList {
+                HStack(spacing: 12) {
+                    Image(systemName: "server.rack").hubGlassIcon(size: 36)
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(provider.name).font(.system(size: 16, weight: .semibold))
+                            .lineLimit(1).help(provider.name)
+                        counts
                     }
-                    copiedAddressIdentifier = identifier
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    balanceLabel(balances).frame(maxWidth: 240, alignment: .trailing)
+                    Image(systemName: "chevron.right").font(.caption.bold()).foregroundStyle(.secondary)
                 }
-                .buttonStyle(.plain)
-                .modifier(HubTheme.scaledFont(size: 9, weight: .medium))
-                .foregroundStyle(copiedAddressIdentifier == identifier ? Color.green : HubTheme.accent)
-                .help("复制\(title)地址")
+                .padding(.horizontal, 24)
+                .padding(.vertical, 18)
+                .frame(maxWidth: .infinity, minHeight: HubTheme.Layout.providerRowHeight, alignment: .leading)
+            } else {
+                VStack(alignment: .leading, spacing: 10) {
+                    HStack(spacing: 12) {
+                        Image(systemName: "server.rack").hubGlassIcon(size: 38)
+                        Text(provider.name).font(.system(size: 18, weight: .semibold))
+                            .lineLimit(1).help(provider.name)
+                        Spacer(minLength: 0)
+                        Image(systemName: "chevron.right").font(.caption.bold()).foregroundStyle(.secondary)
+                    }
+                    HStack(spacing: 8) {
+                        counts
+                        Spacer(minLength: 6)
+                        balanceLabel(balances)
+                    }
+                }
+                .padding(.horizontal, 22)
+                .padding(.vertical, 17)
+                .frame(maxWidth: .infinity, minHeight: 116, alignment: .leading)
             }
         }
-        .accessibilityElement(children: .combine)
+        .contentShape(RoundedRectangle(cornerRadius: HubTheme.Layout.panelRadius))
+        .buttonStyle(.plain)
+        .accessibilityHint("打开中转站")
+        .hubPanel(interactive: true)
     }
 
-    private var allKeys: [APIKeyEntry] {
-        provider.accounts.flatMap(\.keys)
-    }
-
-    private func overviewMetric(value: Int, label: String) -> some View {
-        HStack(spacing: 4) {
-            Text(value.formatted())
-                .modifier(HubTheme.scaledFont(size: 10, weight: .semibold, design: .rounded))
-                .monospacedDigit()
-                .foregroundStyle(.primary)
-
-            Text(label)
-                .modifier(HubTheme.scaledFont(size: 9, weight: .medium))
-                .foregroundStyle(.secondary)
+    private var counts: some View {
+        HStack(spacing: usesList ? 14 : 10) {
+            Label(provider.accounts.count.formatted(), systemImage: "person.2.fill")
+                .accessibilityLabel("\(provider.accounts.count) 个账号")
+                .help("账号数量")
+            let keys = provider.accounts.flatMap(\.keys)
+            Label("\(keys.filter(\.isEnabled).count)/\(keys.count)", systemImage: "key.horizontal.fill")
+                .accessibilityLabel("\(keys.count) 个 Key，已启用 \(keys.filter(\.isEnabled).count) 个")
+                .help("已启用 / 全部 Key")
+            if provider.websiteURL != nil {
+                let completed = provider.accounts.filter { $0.checkInRecord?.completedToday() == true }.count
+                Label("\(completed)/\(provider.accounts.count)", systemImage: "calendar.badge.checkmark")
+                    .accessibilityLabel("今日已签到 \(completed) 个账号")
+                    .help("今日签到 / 全部账号")
+            }
         }
-        .fixedSize(horizontal: true, vertical: false)
-        .accessibilityElement(children: .combine)
+        .font(.system(size: 13))
+        .lineLimit(1)
+        .minimumScaleFactor(usesList ? 0.85 : 0.82)
+        .monospacedDigit()
+        .foregroundStyle(.secondary)
+    }
+
+    private func balanceLabel(_ totals: [BalanceTotal]) -> some View {
+        let value = BalanceSummary.text(totals: totals)
+        return HubBalanceBadge(value: value, isEmpty: totals.isEmpty, prominent: !usesList)
     }
 }

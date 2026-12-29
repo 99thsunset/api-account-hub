@@ -5,6 +5,10 @@ struct ContentView: View {
     @ObservedObject var updater: AppUpdater
 
     @State private var selectedDestination: SidebarDestination? = .workbench
+    @State private var sidebarSearch = ""
+    @FocusState private var sidebarFocus: SidebarDestination?
+    @State private var workbench = WorkbenchSelection()
+    @State private var drilldown: (id: UUID, filter: WorkbenchFilter)?
     @State private var providerEditor: ProviderEditorRoute?
     @State private var pendingDeleteProvider: RelayProvider?
     @State private var errorMessage: String?
@@ -19,6 +23,7 @@ struct ContentView: View {
             sidebar
         } detail: {
             detailContent
+                .background { HubBackdrop() }
         }
         .tint(HubTheme.accent)
         .safeAreaInset(edge: .bottom, spacing: 0) {
@@ -41,8 +46,8 @@ struct ContentView: View {
                     Button("关闭") {
                         store.dismissPortalSessionCleanupFailure(accountID: failure.accountID)
                     }
-                    .buttonStyle(.plain)
                 }
+                .buttonStyle(HubButtonStyle())
                 .padding(.horizontal, 16)
                 .padding(.vertical, 10)
                 .background(.regularMaterial)
@@ -70,12 +75,13 @@ struct ContentView: View {
                         baseURL: baseURL,
                         websiteURL: websiteURL
                     )
+                    sidebarSearch = ""
                     selectedDestination = .provider(providerID)
                 }
             }
         }
         .sheet(isPresented: $showsBatchCheckIn) {
-            BatchCheckInSheet(store: store)
+            BatchCheckInSheet(store: store, initialAccountIDs: workbenchSelection)
         }
         .confirmationDialog(
             "删除这个中转站？",
@@ -103,6 +109,9 @@ struct ContentView: View {
         } message: {
             Text(errorMessage ?? "请重试。")
         }
+        .onChange(of: selectedDestination) { _, destination in
+            if let drilldown, destination != .provider(drilldown.id) { self.drilldown = nil }
+        }
         .onChange(of: store.providers) { _, providers in
             if case let .provider(providerID) = selectedDestination,
                !providers.contains(where: { $0.id == providerID }) {
@@ -114,79 +123,145 @@ struct ContentView: View {
                 selectedDestination = .workbench
             }
         }
-        .preferredColorScheme(.light)
     }
 
     private var sidebar: some View {
-        VStack(spacing: 0) {
-            HStack(spacing: 10) {
-                HubBrandMark(size: 38)
-
-                VStack(alignment: .leading, spacing: 3) {
-                    Text("API 账号聚合")
-                        .modifier(HubTheme.scaledFont(size: 14, weight: .semibold))
-                        .foregroundStyle(.primary)
-                    Text("本地凭据工作台")
-                        .modifier(HubTheme.scaledFont(size: 10, weight: .medium))
-                        .foregroundStyle(.secondary)
-                }
-
+        let filter = WorkbenchFilter(sidebarSearch)
+        let providers = store.providers.filter(filter.matchesSite)
+        return VStack(spacing: 0) {
+            HStack(spacing: HubTheme.Layout.controlSpacing) {
+                Text("Api")
+                    .font(.system(size: 19, weight: .heavy)).italic()
+                    .foregroundStyle(.white)
+                    .frame(width: 42, height: 42)
+                    .background(HubTheme.orange.gradient, in: RoundedRectangle(cornerRadius: 10))
+                Text("API 账号聚合")
+                    .font(.system(size: 15, weight: .semibold))
+                    .lineLimit(1)
                 Spacer(minLength: 0)
             }
-            .padding(.horizontal, 15)
-            .padding(.top, 24)
-            .padding(.bottom, 24)
+            .padding(.horizontal, 16)
+            .padding(.vertical, 16)
 
-            Text("导航")
-                .modifier(HubTheme.scaledFont(size: 12, weight: .semibold))
-                .foregroundStyle(.secondary)
-                .textCase(.uppercase)
-                .padding(.horizontal, 15)
-                .padding(.bottom, 8)
-
-            List(selection: $selectedDestination) {
-                Section {
-                    Label("工作台", systemImage: "square.grid.2x2.fill")
-                        .tag(SidebarDestination.workbench)
-                        .listRowSeparator(.hidden)
+            HubSearchField(prompt: "查找中转站", text: $sidebarSearch, isPrimary: false)
+                .onSubmit {
+                    if let first = providers.first { selectedDestination = .provider(first.id) }
                 }
+                .padding(.horizontal, 12)
+                .padding(.bottom, 10)
 
-                Section {
-                    ForEach(store.providers) { provider in
-                        ProviderSidebarRow(provider: provider)
-                            .tag(SidebarDestination.provider(provider.id))
-                            .listRowSeparator(.hidden)
+            ScrollViewReader { proxy in
+                ScrollView {
+                    LazyVStack(alignment: .leading, spacing: 4) {
+                        navigationButton(.workbench) {
+                            Label { Text("工作台") } icon: {
+                                Image(systemName: "square.grid.2x2.fill")
+                                    .font(.system(size: 22)).foregroundStyle(HubTheme.orange)
+                            }
+                        }
+                        .keyboardShortcut("1", modifiers: .command)
+                        navigationButton(.communitySites) {
+                            Label { Text("公益站目录") } icon: {
+                                Image(systemName: "heart.fill")
+                                    .font(.system(size: 22)).foregroundStyle(HubTheme.orange)
+                            }
+                        }
+                        .keyboardShortcut("2", modifiers: .command)
+                        Text("中转站  \(providers.count)")
+                            .font(.callout.weight(.semibold))
+                            .foregroundStyle(.secondary)
+                            .padding(.top, 15)
+                            .padding(.horizontal, 10)
+                            .padding(.bottom, 4)
+                        ForEach(providers) { provider in
+                            navigationButton(.provider(provider.id)) {
+                                ProviderSidebarRow(provider: provider)
+                            }
+                        }
+                        if providers.isEmpty {
+                            Text(store.providers.isEmpty ? "尚未添加中转站" : "没有匹配的中转站")
+                                .font(.callout)
+                                .foregroundStyle(.secondary)
+                                .padding(.horizontal, 10)
+                        }
                     }
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 4)
+                }
+                .onChange(of: selectedDestination) { _, destination in
+                    if let destination { proxy.scrollTo(destination) }
+                }
+                .onMoveCommand { direction in
+                    guard let sidebarFocus, direction == .up || direction == .down else { return }
+                    let destinations: [SidebarDestination] = [.workbench, .communitySites] + providers.map { .provider($0.id) }
+                    guard let index = destinations.firstIndex(of: sidebarFocus) else { return }
+                    let next = index + (direction == .up ? -1 : 1)
+                    guard destinations.indices.contains(next) else { return }
+                    self.sidebarFocus = destinations[next]
+                    selectedDestination = destinations[next]
                 }
             }
-            .listStyle(.sidebar)
-            .scrollContentBackground(.hidden)
-            .background(HubTheme.sidebar)
 
-        }
-        .background(HubTheme.sidebar)
-        .navigationSplitViewColumnWidth(min: 170, ideal: 215, max: 275)
-        .toolbar {
-            ToolbarItemGroup(placement: .primaryAction) {
-                Button(action: updater.checkForUpdates) {
-                    Label("检查更新", systemImage: "arrow.clockwise")
-                }
-                .help("检查 macOS 版更新")
-
-                Button {
-                    perform {
-                        try DataExportPanel.save(
-                            name: "API账号聚合全部信息",
-                            message: "JSON 文件包含全部站点、公益站目录、账号、密码、API Key、GitHub 凭据和设置，凭据以明文保存。",
-                            makeData: store.exportAllInformation
-                        )
+            Divider().padding(.horizontal, 12)
+            HStack {
+                SettingsLink {
+                    Label { Text("设置与备份") } icon: {
+                        Image(systemName: "gearshape.fill")
+                            .font(.system(size: 22)).foregroundStyle(HubTheme.orange)
                     }
+                }
+                .buttonStyle(.plain)
+                Spacer(minLength: 4)
+                Menu {
+                    Button("检查更新…", systemImage: "arrow.clockwise", action: updater.checkForUpdates)
+                    Button("导出全部信息…", systemImage: "square.and.arrow.up", action: exportAll)
+                        .disabled(store.startupError != nil || (store.providers.isEmpty && store.communitySites.isEmpty))
                 } label: {
-                    Label("导出全部信息", systemImage: "square.and.arrow.up")
+                    Image(systemName: "ellipsis.circle")
                 }
-                .disabled(store.startupError != nil || (store.providers.isEmpty && store.communitySites.isEmpty))
-                .help("导出全部信息（JSON）")
+                .hubIconMenu()
+                .fixedSize()
+                .help("检查更新与导出")
+                .accessibilityLabel("检查更新与导出")
             }
+            .padding(16)
+        }
+        .symbolRenderingMode(.hierarchical)
+        .background(HubTheme.sidebar)
+        .navigationSplitViewColumnWidth(min: 200, ideal: 232, max: 300)
+    }
+
+    private func navigationButton(
+        _ destination: SidebarDestination,
+        @ViewBuilder label: () -> some View
+    ) -> some View {
+        let active = selectedDestination == destination
+        return Button {
+            selectedDestination = destination
+        } label: {
+            label()
+                .font(.system(size: 14, weight: active ? .semibold : .regular))
+                .foregroundStyle(active ? HubTheme.accent : Color.primary)
+                .padding(.horizontal, 10)
+                .padding(.vertical, 4)
+                .frame(maxWidth: .infinity, minHeight: HubTheme.Layout.sidebarRowHeight, alignment: .leading)
+                .background(HubTheme.orange.opacity(active ? 0.12 : 0),
+                            in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .focused($sidebarFocus, equals: destination)
+        .accessibilityAddTraits(active ? .isSelected : [])
+        .id(destination)
+    }
+
+    private func exportAll() {
+        perform {
+            try DataExportPanel.save(
+                name: "API账号聚合全部信息",
+                message: "JSON 文件包含全部站点、公益站目录、账号、密码、API Key、GitHub 凭据和设置，凭据以明文保存。",
+                makeData: store.exportAllInformation
+            )
         }
     }
 
@@ -199,9 +274,9 @@ struct ContentView: View {
                 Text(startupError)
             } actions: {
                 Button("重试读取", action: store.reload)
+                    .buttonStyle(HubButtonStyle())
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .background(HubTheme.canvas)
         } else if selectedDestination == .communitySites {
             CommunitySiteDirectoryView(
                 sites: store.communitySites,
@@ -214,48 +289,50 @@ struct ContentView: View {
                 onCreateProvider: { site in
                     perform {
                         let providerID = try store.createProvider(fromCommunitySiteID: site.id)
+                        sidebarSearch = ""
                         selectedDestination = .provider(providerID)
                     }
                 }
             )
-        } else if selectedDestination == .workbench {
-            WorkbenchDashboardView(
-                store: store,
-                providers: store.providers,
-                onSelectProvider: { selectedDestination = .provider($0) },
-                onOpenCommunitySites: { selectedDestination = .communitySites },
-                onAddProvider: beginAddingProvider,
-                onBatchCheckIn: { showsBatchCheckIn = true },
-                onBatchBalanceProbe: startBatchBalanceProbe,
-                batchCheckInProgress: store.batchCheckInProgress,
-                isBatchBalanceProbeRunning: isBatchBalanceProbeRunning,
-                hasActiveBalanceProbe: !store.probingBalanceAccountIDs.isEmpty,
-                batchBalanceProbeMessage: batchBalanceProbeMessage,
-                batchBalanceProbeError: batchBalanceProbeError
-            )
         } else if let provider = selectedProvider {
+            let filter = drilldown?.id == provider.id ? drilldown?.filter : nil
             ProviderDetailView(
                 provider: provider,
                 store: store,
                 onEdit: { providerEditor = ProviderEditorRoute(provider: provider) },
-                onDelete: { pendingDeleteProvider = provider }
+                onDelete: { pendingDeleteProvider = provider },
+                accountSearch: filter?.query ?? "",
+                accountScope: filter?.scope ?? .all
             )
+            .id(provider.id)
         } else {
             WorkbenchDashboardView(
                 store: store,
-                providers: store.providers,
-                onSelectProvider: { selectedDestination = .provider($0) },
+                selection: $workbench,
+                onSelectProvider: { id in
+                    if workbench.section == .providers, let provider = store.providers.first(where: { $0.id == id }) {
+                        let filter = WorkbenchFilter(workbench.queries[.providers, default: ""], scope: workbench.scope)
+                        drilldown = (id, WorkbenchFilter(filter.matchesSite(provider) ? "" : filter.query, scope: filter.scope))
+                    }
+                    sidebarSearch = ""
+                    selectedDestination = .provider(id)
+                },
                 onOpenCommunitySites: { selectedDestination = .communitySites },
                 onAddProvider: beginAddingProvider,
                 onBatchCheckIn: { showsBatchCheckIn = true },
-                onBatchBalanceProbe: startBatchBalanceProbe,
                 batchCheckInProgress: store.batchCheckInProgress,
+                onBatchBalanceProbe: startBatchBalanceProbe,
                 isBatchBalanceProbeRunning: isBatchBalanceProbeRunning,
-                hasActiveBalanceProbe: !store.probingBalanceAccountIDs.isEmpty,
                 batchBalanceProbeMessage: batchBalanceProbeMessage,
                 batchBalanceProbeError: batchBalanceProbeError
             )
         }
+    }
+
+    private var workbenchSelection: Set<UUID>? {
+        guard workbench.section == .providers else { return nil }
+        let filter = WorkbenchFilter(workbench.queries[.providers, default: ""], scope: workbench.scope)
+        return filter.matchingAccountIDs(in: store.providers)
     }
 
     private var selectedProvider: RelayProvider? {
@@ -313,32 +390,6 @@ struct ContentView: View {
     }
 }
 
-private struct HubBrandMark: View {
-    let size: CGFloat
-
-    var body: some View {
-        ZStack {
-            RoundedRectangle(cornerRadius: size * 0.29, style: .continuous)
-                .fill(HubTheme.accent)
-
-            RoundedRectangle(cornerRadius: size * 0.29, style: .continuous)
-                .fill(.ultraThinMaterial.opacity(0.22))
-
-            Text("iApi")
-                .font(.custom("AvenirNext-HeavyItalic", size: size * 0.38, relativeTo: .title))
-                .tracking(-size * 0.025)
-                .foregroundStyle(.white)
-        }
-        .frame(width: size, height: size)
-        .overlay {
-            RoundedRectangle(cornerRadius: size * 0.29, style: .continuous)
-                .strokeBorder(.white.opacity(0.46), lineWidth: 1)
-        }
-        .shadow(color: HubTheme.accent.opacity(0.20), radius: 10, y: 5)
-        .accessibilityHidden(true)
-    }
-}
-
 private struct ProviderEditorRoute: Identifiable {
     var provider: RelayProvider?
     var id = UUID()
@@ -354,41 +405,26 @@ private struct ProviderSidebarRow: View {
     let provider: RelayProvider
 
     var body: some View {
-        HStack(spacing: 12) {
-            ZStack {
-                RoundedRectangle(cornerRadius: 12, style: .continuous)
-                    .fill(HubTheme.accent.opacity(0.09))
-                    .frame(width: 38, height: 38)
-
-                Image(systemName: "server.rack")
-                    .modifier(HubTheme.scaledFont(size: 15, weight: .medium))
-                    .foregroundStyle(HubTheme.accent)
-            }
-
-            VStack(alignment: .leading, spacing: 4) {
+        HStack(spacing: HubTheme.Layout.controlSpacing) {
+            Image(systemName: "server.rack").hubGlassIcon(size: 24)
+            VStack(alignment: .leading, spacing: 3) {
                 Text(provider.name)
-                    .modifier(HubTheme.scaledFont(size: 13, weight: .semibold))
-                    .foregroundStyle(.primary)
+                    .font(.body.weight(.medium))
                     .lineLimit(1)
-
                 Text(URL(string: provider.baseURL)?.host ?? provider.baseURL)
-                    .modifier(HubTheme.scaledFont(size: 10, weight: .medium))
+                    .font(.caption)
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
+                    .truncationMode(.middle)
             }
-
-            Spacer(minLength: 4)
-
-            Text("\(provider.accounts.reduce(0) { $0 + $1.keys.count })")
-                .modifier(HubTheme.scaledFont(size: 10, weight: .semibold, design: .rounded))
+            Spacer(minLength: 0)
+            Text(provider.accounts.count.formatted())
                 .monospacedDigit()
+                .font(.callout)
                 .foregroundStyle(.secondary)
-                .padding(.horizontal, 7)
-                .padding(.vertical, 4)
-                .background(.quaternary, in: Capsule())
-                .accessibilityLabel("\(provider.accounts.reduce(0) { $0 + $1.keys.count }) 个 API Key")
+                .accessibilityLabel("\(provider.accounts.count) 个账号")
         }
-        .padding(.vertical, 5)
         .contentShape(Rectangle())
+        .help("\(provider.name) · \(provider.accounts.count) 个账号 · \(provider.accounts.flatMap(\.keys).count) 个 Key")
     }
 }

@@ -9,6 +9,19 @@ const toDate = (value) => typeof value === 'number' ? new Date(value * 1000 + AP
 const sameDay = (value, date = new Date()) => value != null && toDate(value).toDateString() === date.toDateString();
 const statuses = new Set(['succeeded', 'alreadyCompleted', 'needsLogin', 'needsVerification', 'needsGitHubCredentials',
   'requiresRelogin', 'creditNotClaimed', 'notEnabled', 'balanceFull', 'unsupported', 'uncertain', 'failed']);
+const checkInIssues = {
+  networkTimeout: '网络超时，请检查网络或稍后重试。',
+  networkFailure: '网络连接失败，请检查网络和站点可用性。',
+  browserInitialization: '浏览器初始化失败，请重启应用后重试。',
+  browserTerminated: '浏览器进程已中断，请重新打开此账号的网页登录。',
+  pageLoadFailed: '官网页面加载失败，请检查官网地址和签到页面路径。',
+  needsLogin: '网页登录已失效或尚未登录，请在此账号的网页登录窗口重新登录。',
+  needsVerification: '请在此账号的网页登录窗口完成人工验证或授权。'
+};
+
+function requiresStatusCheck(record, date = new Date()) {
+  return ['uncertain', 'creditNotClaimed'].includes(record?.status) && sameDay(record.attemptedAt, date);
+}
 
 function text(value, label, max = 500, optional = false) {
   if (optional && (value == null || value === '')) return '';
@@ -174,7 +187,10 @@ function normalizeSnapshot(input) {
         }
         if (a.checkInRecord) {
           if (!statuses.has(a.checkInRecord.status)) throw new Error('签到状态无效。');
+          const issue = a.checkInRecord.issue;
+          if (issue != null && (typeof issue !== 'string' || !Object.hasOwn(checkInIssues, issue))) throw new Error('签到错误类型无效。');
           account.checkInRecord = { attemptedAt: date(a.checkInRecord.attemptedAt), status: a.checkInRecord.status,
+            ...(issue ? { issue } : {}),
             ...(a.checkInRecord.completedAt != null ? { completedAt: date(a.checkInRecord.completedAt) } : {}) };
         }
         return account;
@@ -261,4 +277,5 @@ function summary(providers, communitySites = []) {
 }
 
 module.exports = { now, uuid, toDate, sameDay, text, address, endpoint, checkInSettings, syncSettings, balanceProbeSettings, balanceProbeDue,
-  invitationURL, invitationOrigin, communitySite, communitySiteEntries, communitySiteCatalog, credentialNames, normalizeSnapshot, balanceTotals, summary, statuses };
+  invitationURL, invitationOrigin, communitySite, communitySiteEntries, communitySiteCatalog, credentialNames, normalizeSnapshot, balanceTotals, summary, statuses,
+  checkInIssues, requiresStatusCheck };

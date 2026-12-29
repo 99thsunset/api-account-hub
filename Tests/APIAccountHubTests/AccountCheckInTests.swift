@@ -55,6 +55,56 @@ final class AccountCheckInTests: XCTestCase {
     }
 
     @MainActor
+    func testLoadFailuresKeepTheirCauseAndOnlyTransientOnesPermitRetry() throws {
+        XCTAssertEqual(PortalBrowserSession.loadIssue(for: URLError(.timedOut)), .networkTimeout)
+        XCTAssertEqual(PortalBrowserSession.loadIssue(for: URLError(.networkConnectionLost)), .networkFailure)
+        XCTAssertEqual(PortalBrowserSession.loadIssue(for: URLError(.userAuthenticationRequired)), .needsLogin)
+        XCTAssertEqual(PortalBrowserSession.loadIssue(for: URLError(.cancelled)), .pageLoadFailed)
+        XCTAssertTrue(AccountCheckInIssue.networkTimeout.canRetryLoad)
+        XCTAssertTrue(AccountCheckInIssue.browserTerminated.canRetryLoad)
+        XCTAssertFalse(AccountCheckInIssue.browserInitialization.canRetryLoad)
+        XCTAssertFalse(AccountCheckInIssue.needsLogin.canRetryLoad)
+        XCTAssertTrue(AccountCheckInStatus.failed.title(for: .browserInitialization).contains("初始化失败"))
+        XCTAssertTrue(AccountCheckInStatus.uncertain.title(for: .networkTimeout).contains("待确认"))
+        let old = try JSONDecoder().decode(AccountCheckInRecord.self, from: Data(#"{"attemptedAt":0,"status":"uncertain"}"#.utf8))
+        XCTAssertNil(old.issue)
+        let now = Date.now
+        let record = AccountCheckInRecord(attemptedAt: now, status: .uncertain, issue: .networkTimeout)
+        let restored = try JSONDecoder().decode(AccountCheckInRecord.self, from: JSONEncoder().encode(record))
+        XCTAssertEqual(restored, record)
+        XCTAssertTrue(restored.requiresStatusCheck(now: now))
+        let tomorrow = try XCTUnwrap(Calendar.current.date(byAdding: .day, value: 1, to: now))
+        XCTAssertFalse(restored.requiresStatusCheck(now: tomorrow))
+    }
+
+    @MainActor
+    func testUnconfirmedAttemptsStayReadOnlyAfterReloadUntilConfirmed() async throws {
+        for initial in [AccountCheckInStatus.uncertain, .creditNotClaimed] {
+            let metadata = CheckInMetadataStore()
+            let service = TestCheckInService(status: initial)
+            let store = AccountStore(metadataStore: metadata, secretVault: CheckInSecretVault(), checkInService: service)
+            let provider = try store.addProvider(name: "站点", baseURL: "https://agentrouter.org/v1", websiteURL: "https://agentrouter.org")
+            let id = try store.addAccount(providerID: provider, name: "账号", loginUsername: nil, loginPassword: nil)
+            try await store.checkIn(providerID: provider, accountID: id)
+            XCTAssertNotNil(service.lastGitHubCredentials)
+            store.reload()
+            service.status = .uncertain
+            service.issue = .needsLogin
+            try await store.checkIn(providerID: provider, accountID: id)
+            XCTAssertNil(service.lastGitHubCredentials)
+            XCTAssertEqual(metadata.providers[0].accounts[0].checkInRecord?.issue, .needsLogin)
+            XCTAssertNil(metadata.providers[0].accounts[0].checkInRecord?.completedAt)
+            service.status = .alreadyCompleted
+            service.issue = nil
+            try await store.checkIn(providerID: provider, accountID: id)
+            try await store.checkIn(providerID: provider, accountID: id)
+            XCTAssertEqual(service.verifications, [false, true, true])
+            XCTAssertNil(metadata.providers[0].accounts[0].checkInRecord?.issue)
+            XCTAssertTrue(metadata.providers[0].accounts[0].checkInRecord?.completedToday() == true)
+        }
+    }
+
+    @MainActor
     func testAgentRouterAttemptsExistingGitHubSessionWhenCredentialAutofillIsDisabled() async throws {
         let service = TestCheckInService(status: .needsVerification)
         let store = AccountStore(
@@ -169,6 +219,8 @@ final class AccountCheckInTests: XCTestCase {
 @MainActor
 private final class TestCheckInService: PortalCheckInPerforming {
     var calls = 0
+    var verifications: [Bool] = []
+    var issue: AccountCheckInIssue?
     var lastGitHubCredentials: AgentRouterGitHubCredentials?
     var status: AccountCheckInStatus
     var balance: SyncedBalance?
@@ -178,11 +230,13 @@ private final class TestCheckInService: PortalCheckInPerforming {
         accountID: UUID,
         settings: AccountCheckInSettings,
         githubCredentials: AgentRouterGitHubCredentials?,
+        verifyOnly: Bool,
         using webView: WKWebView?
     ) async throws -> AccountCheckInResult {
         calls += 1
+        verifications.append(verifyOnly)
         lastGitHubCredentials = githubCredentials
-        return AccountCheckInResult(status: status, balance: balance)
+        return AccountCheckInResult(status: status, balance: balance, issue: issue)
     }
 }
 

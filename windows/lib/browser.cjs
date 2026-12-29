@@ -8,6 +8,40 @@ const d = require('./domain.cjs');
 const { code } = require('./totp.cjs');
 const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
+class PortalLoadError extends Error {
+  constructor(issue) {
+    super(d.checkInIssues[issue]);
+    this.issue = issue;
+  }
+}
+
+function loadIssue(code) {
+  if (['ERR_TIMED_OUT', 'ERR_CONNECTION_TIMED_OUT', -7, -118, 408, 504].includes(code)) return 'networkTimeout';
+  if (['ERR_NETWORK_CHANGED', 'ERR_CONNECTION_CLOSED', 'ERR_CONNECTION_RESET', 'ERR_CONNECTION_REFUSED',
+    'ERR_CONNECTION_ABORTED', 'ERR_CONNECTION_FAILED', 'ERR_NAME_NOT_RESOLVED', 'ERR_INTERNET_DISCONNECTED',
+    'ERR_ADDRESS_UNREACHABLE', -21, -100, -101, -102, -103, -104, -105, -106, -109, 502, 503].includes(code)) return 'networkFailure';
+  if (code === 401) return 'needsLogin';
+  return 'pageLoadFailed';
+}
+
+async function withTimeout(promise, milliseconds, issue) {
+  let timer;
+  try {
+    return await Promise.race([promise, new Promise((_resolve, reject) => {
+      timer = setTimeout(() => reject(new PortalLoadError(issue)), milliseconds);
+    })]);
+  } finally { clearTimeout(timer); }
+}
+
+async function loadPortal(entry, url) {
+  try {
+    await withTimeout(entry.window.loadURL(url), 20000, 'networkTimeout');
+  } catch (error) {
+    if (error instanceof PortalLoadError) throw error;
+    throw new PortalLoadError(entry.loadIssue || loadIssue(error.code ?? error.errno));
+  }
+}
+
 class PortalBrowsers {
   constructor(store, callbacks) {
     this.store = store;
@@ -73,31 +107,49 @@ class PortalBrowsers {
     }
   }
 
-  async open(providerID, accountID, show = true) {
+  async open(providerID, accountID, show = true, verifyOnly = false) {
     const { provider, account } = this.store.find(providerID, accountID);
     if (!provider.websiteURL) throw new Error('请先设置官网地址。');
     const origin = new URL(provider.websiteURL).origin;
     const existing = this.windows.get(accountID);
     if (existing && !existing.window.isDestroyed() && existing.origin === origin) {
-      if (show) { existing.window.show(); existing.window.focus(); }
+      if (verifyOnly) existing.verifyOnly = true;
+      if (show) { existing.background = false; existing.window.show(); existing.window.focus(); }
       await existing.ready;
       return existing;
     }
-    existing?.window.destroy();
-    const partition = `persist:account-${accountID}`;
-    const portalSession = session.fromPartition(partition);
-    portalSession.setPermissionRequestHandler((_wc, _permission, respond) => respond(false));
-    portalSession.setPermissionCheckHandler(() => false);
-    if (!portalSession.__hubDownloadGuard) {
-      portalSession.on('will-download', (event) => event.preventDefault());
-      portalSession.__hubDownloadGuard = true;
+    if (existing) this.dispose(existing);
+    let window;
+    try {
+      const partition = `persist:account-${accountID}`;
+      const portalSession = session.fromPartition(partition);
+      portalSession.setPermissionRequestHandler((_wc, _permission, respond) => respond(false));
+      portalSession.setPermissionCheckHandler(() => false);
+      if (!portalSession.__hubDownloadGuard) {
+        portalSession.on('will-download', (event) => event.preventDefault());
+        portalSession.__hubDownloadGuard = true;
+      }
+      window = new BrowserWindow({ width: 1100, height: 800, minWidth: 740, minHeight: 550, show,
+        icon: path.join(__dirname, '..', 'assets', 'icon.png'), backgroundColor: '#ffffff',
+        webPreferences: { partition, nodeIntegration: false, contextIsolation: true, sandbox: true,
+          webSecurity: true, allowRunningInsecureContent: false, devTools: false, spellcheck: false, backgroundThrottling: false } });
+      const entry = { window, origin, providerID, accountID, background: !show, verifyOnly, closeAfterCheckIn: false };
+      this.configureWindow(entry, provider, account);
+      this.windows.set(accountID, entry);
+      entry.ready = this.initialize(entry, provider.websiteURL);
+      await entry.ready;
+      return entry;
+    } catch (error) {
+      const current = this.windows.get(accountID);
+      if (current && current.window === window) this.windows.delete(accountID);
+      if (window && !window.isDestroyed()) window.destroy();
+      if (error instanceof PortalLoadError) throw error;
+      throw new PortalLoadError('browserInitialization');
     }
-    const window = new BrowserWindow({ width: 1100, height: 800, minWidth: 740, minHeight: 550, show,
-      icon: path.join(__dirname, '..', 'assets', 'icon.png'), backgroundColor: '#ffffff',
-      webPreferences: { partition, nodeIntegration: false, contextIsolation: true, sandbox: true,
-        webSecurity: true, allowRunningInsecureContent: false, devTools: false, spellcheck: false } });
-    const entry = { window, origin, providerID, accountID, ready: null, closeAfterCheckIn: false };
-    this.windows.set(accountID, entry);
+  }
+
+  configureWindow(entry, provider, account) {
+    const { window, origin, providerID, accountID } = entry;
     const allowed = (raw) => {
       try { const url = new URL(raw); return url.origin === origin || url.origin === 'https://github.com'; }
       catch { return false; }
@@ -108,16 +160,25 @@ class PortalBrowsers {
       if (allowed(url)) window.loadURL(url).catch(() => this.callbacks.notify('网页登录失败，请检查网络后重试。', true));
       return { action: 'deny' };
     });
-    window.webContents.on('did-navigate', (_event, url) => {
+    window.webContents.on('did-start-navigation', (event) => {
+      if (event.isMainFrame && !event.isSameDocument) entry.loadIssue = null;
+    });
+    window.webContents.on('did-fail-load', (_event, code, _description, _url, mainFrame) => {
+      if (mainFrame && code !== -3) entry.loadIssue = loadIssue(code);
+    });
+    window.webContents.on('render-process-gone', () => { entry.loadIssue = 'browserTerminated'; });
+    window.webContents.on('did-navigate', (_event, url, httpStatus) => {
+      entry.loadIssue = httpStatus >= 400 ? loadIssue(httpStatus) : null;
       const current = new URL(url);
       window.setTitle(`${current.origin} — ${provider.name} / ${account.name}`);
     });
     window.webContents.on('did-finish-load', () => {
+      if (entry.verifyOnly || entry.loadIssue || window.webContents.getURL() === 'about:blank') return;
       this.fill(entry, false).catch(() => { /* No matching login form is an expected page state. */ });
     });
     window.on('close', (event) => {
       if (entry.closeAfterCheckIn) { entry.closeAfterCheckIn = false; return; }
-      if (this.callbacks.busy(accountID)) { event.preventDefault(); window.hide(); }
+      if (this.callbacks.busy(accountID)) { event.preventDefault(); entry.background = true; window.hide(); }
     });
     window.on('closed', () => {
       if (this.windows.get(accountID) === entry) this.windows.delete(accountID);
@@ -131,32 +192,35 @@ class PortalBrowsers {
       { label: '同步数据', click: run('sync') }, { label: '立即签到', click: run('checkIn') },
       { type: 'separator' }, { label: '关闭窗口', role: 'close' }
     ] }, { label: '显示', submenu: [{ role: 'zoomIn' }, { role: 'zoomOut' }, { role: 'resetZoom' }] }]));
-    entry.ready = (async () => {
-      // Create the renderer target before issuing CDP commands. A newly constructed
-      // hidden BrowserWindow may otherwise leave Page.enable pending indefinitely.
-      await window.loadURL('about:blank');
-      this.callbacks.trace?.('attaching isolated portal debugger');
-      window.webContents.debugger.attach('1.3');
-      await window.webContents.debugger.sendCommand('Page.enable');
-      this.callbacks.trace?.('installing document-start portal helpers');
-      const source = `${this.checkInSource}\n${this.githubSource}\n${this.syncSource}\n${this.loginSource}\n`
-        + `installPortalCheckIn(${JSON.stringify(origin)});installAgentRouterGitHubLogin(${JSON.stringify(origin)});installPortalSync(${JSON.stringify(origin)});`;
-      await window.webContents.debugger.sendCommand('Page.addScriptToEvaluateOnNewDocument', { source });
-      this.callbacks.trace?.('loading portal');
-      await window.loadURL(provider.websiteURL);
-      this.callbacks.trace?.('portal loaded');
-      return entry;
-    })();
-    let timeout;
+  }
+
+  async initialize(entry, websiteURL) {
     try {
-      await Promise.race([entry.ready, new Promise((_resolve, reject) => {
-        timeout = setTimeout(() => reject(new Error('加载超时。')), 20000);
-      })]);
-    } catch (error) {
-      if (!window.isDestroyed()) window.destroy();
-      throw new Error(`无法打开账号浏览器，请检查官网地址和网络后重试。${error.code || error.message || ''}`);
-    } finally { clearTimeout(timeout); }
-    return entry;
+      await withTimeout(this.installScripts(entry), 10000, 'browserInitialization');
+    } catch {
+      throw new PortalLoadError('browserInitialization');
+    }
+    this.callbacks.trace?.('loading portal');
+    await loadPortal(entry, websiteURL);
+    this.callbacks.trace?.('portal loaded');
+  }
+
+  async installScripts({ window, origin }) {
+    // Create the renderer target before issuing CDP commands. A newly constructed
+    // hidden BrowserWindow may otherwise leave Page.enable pending indefinitely.
+    await window.loadURL('about:blank');
+    this.callbacks.trace?.('attaching isolated portal debugger');
+    window.webContents.debugger.attach('1.3');
+    await window.webContents.debugger.sendCommand('Page.enable');
+    this.callbacks.trace?.('installing document-start portal helpers');
+    const source = `${this.checkInSource}\n${this.githubSource}\n${this.syncSource}\n${this.loginSource}\n`
+      + `installPortalCheckIn(${JSON.stringify(origin)});installAgentRouterGitHubLogin(${JSON.stringify(origin)});installPortalSync(${JSON.stringify(origin)});`;
+    await window.webContents.debugger.sendCommand('Page.addScriptToEvaluateOnNewDocument', { source });
+  }
+
+  dispose(entry) {
+    if (this.windows.get(entry.accountID) === entry) this.windows.delete(entry.accountID);
+    if (!entry.window.isDestroyed()) entry.window.destroy();
   }
 
   async evaluate(entry, expression) {
@@ -298,44 +362,170 @@ class PortalBrowsers {
         if (/HTTP (?:401|403)\b/.test(error.message || '')) authenticationFailed = true;
       }
     }
-    if (authenticationFailed) throw new Error('余额接口返回 HTTP 401/403，请在账号网页登录窗口重新登录后重试。');
+    if (authenticationFailed) {
+      entry.window.show();
+      entry.window.focus();
+      throw new Error('余额接口返回 HTTP 401/403，请在账号网页登录窗口重新登录后重试。');
+    }
     throw new Error('余额未读取：请确认账号已登录，或在站点同步设置中填写余额接口。');
   }
 
-  async checkIn(providerID, accountID) {
-    const entry = await this.open(providerID, accountID, false);
+  async checkIn(providerID, accountID, verifyOnly = false) {
     const { provider, account } = this.store.find(providerID, accountID);
     const settings = d.checkInSettings(account.checkInSettings);
-    const current = new URL(entry.window.webContents.getURL());
-    if (this.pendingOAuth.has(accountID) && current.origin === 'https://github.com') return this.finishGitHubCheckIn(entry, account, true);
-    if (current.origin !== entry.origin) return { status: 'needsLogin' };
-    await delay(1500);
     const prefix = new URL(provider.websiteURL).pathname.replace(/\/$/, '');
-    let reply;
-    if (settings.mode !== 'page') {
-      reply = await this.evaluate(entry, `window.__iApiCheckIn.background(${JSON.stringify(prefix)})`);
-      if (['requiresRelogin', 'needsLogin'].includes(reply.status) && isAgentRouter(entry.origin)) return this.finishGitHubCheckIn(entry, account, false);
-      if (settings.mode === 'background' || reply.allowPageFallback !== true) return this.attention(entry, reply);
+    let canRetry = !verifyOnly && !this.pendingOAuth.has(accountID);
+    while (true) {
+      let entry;
+      try {
+        entry = await this.open(providerID, accountID, false, verifyOnly);
+        const current = entry.window.webContents.getURL();
+        if (!verifyOnly && this.pendingOAuth.has(accountID) && current && new URL(current).origin === 'https://github.com') {
+          return await this.finishGitHubCheckIn(entry, account, true);
+        }
+        if (entry.loadIssue) throw new PortalLoadError(entry.loadIssue);
+        await delay(1500);
+        await this.checkPageReady(entry);
+        const reply = await this.runCheckIn(entry, settings, prefix, verifyOnly);
+        if (!verifyOnly && !reply.submitted && ['requiresRelogin', 'needsLogin'].includes(reply.status) && isAgentRouter(entry.origin)) {
+          return await this.finishGitHubCheckIn(entry, account, false);
+        }
+        return this.attention(entry, reply);
+      } catch (error) {
+        if (!(error instanceof PortalLoadError)) return { status: 'uncertain' };
+        const issue = error.issue;
+        const transient = ['networkTimeout', 'networkFailure', 'browserTerminated'].includes(issue);
+        if (!canRetry || !transient || (entry && !entry.background)) {
+          const status = issue === 'needsLogin' ? 'needsLogin' : 'failed';
+          const reply = { status: verifyOnly ? 'uncertain' : status, issue };
+          return entry ? this.attention(entry, reply) : reply;
+        }
+        canRetry = false;
+      } finally {
+        if (entry) {
+          entry.verifyOnly = false;
+          if (entry.background && !entry.window.isDestroyed() && !entry.window.isVisible()) this.dispose(entry);
+        }
+      }
+      await delay(500);
     }
-    if (settings.pagePath) await entry.window.loadURL(new URL(settings.pagePath, entry.origin).href);
+  }
+
+  async checkPageReady(entry) {
+    const { window } = entry;
+    const deadline = Date.now() + 20000;
+    while (!window.isDestroyed() && window.webContents.isLoadingMainFrame()) {
+      if (Date.now() >= deadline) throw new PortalLoadError('networkTimeout');
+      await delay(100);
+    }
+    if (window.isDestroyed() || window.webContents.isCrashed()) throw new PortalLoadError('browserTerminated');
+    if (entry.loadIssue) throw new PortalLoadError(entry.loadIssue);
+    const url = window.webContents.getURL();
+    if (!url || url === 'about:blank') throw new PortalLoadError('pageLoadFailed');
+    if (new URL(url).origin !== entry.origin) throw new PortalLoadError('needsLogin');
+    try {
+      const ready = await withTimeout(this.evaluate(entry,
+        "document.readyState === 'complete' && typeof window.__iApiCheckIn?.verify === 'function'"), 10000, 'browserInitialization');
+      if (!ready) throw new PortalLoadError('browserInitialization');
+    } catch {
+      throw new PortalLoadError(entry.loadIssue || 'browserInitialization');
+    }
+  }
+
+  async runCheckIn(entry, settings, prefix, verifyOnly) {
+    if (!verifyOnly && settings.mode !== 'page') {
+      const reply = await this.checkInAction(entry, `window.__iApiCheckIn.background(${JSON.stringify(prefix)})`, prefix);
+      if (settings.mode === 'background' || reply.submitted || reply.allowPageFallback !== true
+        || !['unsupported', 'failed', 'needsVerification'].includes(reply.status)) return reply;
+    }
+    if (settings.mode !== 'background' && settings.pagePath) {
+      const target = new URL(settings.pagePath, entry.origin);
+      if (!verifyOnly || target.href !== entry.window.webContents.getURL()) {
+        await loadPortal(entry, target.href);
+        await this.checkPageReady(entry);
+      }
+    }
+    if (verifyOnly) return this.verifyCheckIn(entry, prefix);
     for (let i = 0; i < 3; i++) {
-      reply = await this.evaluate(entry, `window.__iApiCheckIn.page(${JSON.stringify(settings.buttonSelector)},${i < 2})`);
-      if (['requiresRelogin', 'needsLogin'].includes(reply.status) && isAgentRouter(entry.origin)) return this.finishGitHubCheckIn(entry, account, false);
-      if (reply.status !== 'navigate') return this.attention(entry, reply);
+      const reply = await this.checkInAction(entry,
+        `window.__iApiCheckIn.page(${JSON.stringify(settings.buttonSelector)},${i < 2})`, prefix);
+      if (reply.status !== 'navigate' || reply.submitted) return reply;
       const next = new URL(reply.path);
-      if (next.origin !== entry.origin) return this.attention(entry, { status: 'needsVerification' });
-      await entry.window.loadURL(next.href);
+      if (next.origin !== entry.origin) return { status: 'needsVerification' };
+      await loadPortal(entry, next.href);
+      await this.checkPageReady(entry);
     }
     return { status: 'unsupported' };
   }
 
+  async checkInAction(entry, expression, prefix) {
+    const contents = entry.window.webContents;
+    const partition = contents.session;
+    const contentsID = contents.id;
+    let submitted = false;
+    // Chromium may resend a POST on another socket if a reused connection closes
+    // before the response headers. Start the known claim on a fresh connection
+    // in this account's partition, without clearing cookies or site storage.
+    partition.webRequest.onBeforeRequest({ urls: ['http://*/*', 'https://*/*'] }, (details, callback) => {
+      const url = new URL(details.url);
+      if (details.method !== 'POST' || details.webContentsId !== contentsID || url.origin !== entry.origin
+        || !/\/(?:api\/(?:v1\/)?(?:user|redeem)\/checkin|claim\/api\/daily)$/.test(url.pathname)) {
+        callback({});
+        return;
+      }
+      if (submitted) { callback({ cancel: true }); return; }
+      submitted = true;
+      partition.closeAllConnections().then(
+        () => callback({ cancel: entry.window.isDestroyed() }),
+        () => callback({ cancel: true })
+      );
+    });
+    let reply;
+    try {
+      reply = await withTimeout(this.evaluate(entry, expression), 65000, 'networkTimeout');
+    } catch (error) {
+      // A lost script result may follow a click or POST. Only read status from here.
+      if (error instanceof PortalLoadError && !entry.window.isDestroyed()) {
+        this.evaluate(entry, 'window.__iApiCheckIn?.cancel()').catch(() => { /* The page may already be gone. */ });
+      }
+      return this.verifyCheckIn(entry, prefix, error.issue || entry.loadIssue);
+    } finally {
+      partition.webRequest.onBeforeRequest(null);
+    }
+    if (!reply || reply.status === 'uncertain' || (!d.statuses.has(reply.status) && reply.status !== 'navigate')) {
+      return this.verifyCheckIn(entry, prefix, reply?.issue);
+    }
+    if (submitted) reply.submitted = true;
+    if (reply.status === 'failed' && !reply.submitted && reply.retryableLoad === true
+      && ['networkTimeout', 'networkFailure'].includes(reply.issue)) throw new PortalLoadError(reply.issue);
+    return reply;
+  }
+
+  async verifyCheckIn(entry, prefix, issue) {
+    entry.verifyOnly = true;
+    try {
+      await this.checkPageReady(entry);
+      const reply = await withTimeout(this.evaluate(entry, `window.__iApiCheckIn.verify(${JSON.stringify(prefix)})`), 20000, 'networkTimeout');
+      if (reply?.status === 'alreadyCompleted') return reply;
+      return { status: 'uncertain', issue: reply?.issue || issue };
+    } catch (error) {
+      return { status: 'uncertain', issue: error.issue || issue };
+    }
+  }
+
   attention(entry, reply) {
-    if (['needsLogin', 'needsVerification', 'needsGitHubCredentials', 'requiresRelogin'].includes(reply.status)) entry.window.show();
+    if (!entry.window.isDestroyed() && (['needsLogin', 'needsVerification', 'needsGitHubCredentials', 'requiresRelogin'].includes(reply.status)
+      || ['needsLogin', 'needsVerification'].includes(reply.issue))) {
+      entry.background = false;
+      entry.window.show();
+    }
     return reply;
   }
 
   async finishGitHubCheckIn(entry, account, continuing) {
-    const result = await this.github(entry, account, continuing);
+    let result;
+    try { result = await this.github(entry, account, continuing); }
+    catch (error) { return { status: 'uncertain', issue: error.issue || entry.loadIssue }; }
     if (['succeeded', 'alreadyCompleted'].includes(result.status) && !entry.window.isDestroyed()) {
       entry.closeAfterCheckIn = true;
       entry.window.close();
@@ -344,12 +534,13 @@ class PortalBrowsers {
   }
 
   async github(entry, account, continuing) {
+    entry.background = false;
     entry.window.show();
-    const evaluate = (expression) => this.evaluate(entry, expression);
+    const evaluate = (expression) => withTimeout(this.evaluate(entry, expression), 20000, 'networkTimeout');
     if (!continuing) {
       const logout = await evaluate('window.__iApiAgentRouterGitHub.logoutAndOpenLogin()');
       if (logout !== 'loggedOut') return { status: 'failed' };
-      await entry.window.loadURL(`${entry.origin}/login`);
+      await loadPortal(entry, `${entry.origin}/login`);
       await delay(500);
       if (await evaluate('window.__iApiAgentRouterGitHub.startGitHubOAuth()') !== 'oauthStarted') return { status: 'needsVerification' };
     }

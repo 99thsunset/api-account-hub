@@ -22,16 +22,17 @@ struct KeyEditorSheet: View {
 
     var body: some View {
         VStack(spacing: 0) {
+            HubSheetHeading(title: existingKey == nil ? "添加 API Key" : "编辑 API Key", symbol: "key.horizontal.fill")
             Form {
                 Section("密钥信息") {
                     TextField("名称", text: $name)
-                        .textFieldStyle(.roundedBorder)
+                        .textFieldStyle(HubTextFieldStyle())
 
                     SecureField(
                         existingKey == nil ? "API Key" : "留空以保留当前密钥",
                         text: $secret
                     )
-                    .textFieldStyle(.roundedBorder)
+                    .textFieldStyle(HubTextFieldStyle())
 
                     if existingKey != nil {
                         Toggle("启用此密钥", isOn: $isEnabled)
@@ -52,19 +53,14 @@ struct KeyEditorSheet: View {
                 }
             }
             .formStyle(.grouped)
+            .scrollContentBackground(.hidden)
 
             Divider()
 
-            HStack {
-                Spacer()
-                Button("取消", role: .cancel) { dismiss() }
-                    .keyboardShortcut(.cancelAction)
-                Button("保存", action: save)
-                    .keyboardShortcut(.defaultAction)
-                    .disabled(!canSave)
-            }
-            .padding(18)
+            HubEditorActions(title: "保存", canSave: canSave, onSave: save)
         }
+        .background { HubBackdrop() }
+        .tint(HubTheme.accent)
         .frame(
             minWidth: 440,
             idealWidth: 500,

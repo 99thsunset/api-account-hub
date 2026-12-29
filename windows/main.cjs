@@ -145,36 +145,42 @@ async function runBalanceProbe(input, scheduled = false) {
 }
 
 async function runCheckIn(input) {
-  const { account } = store.find(input.providerID, input.accountID);
+  const { provider, account } = store.find(input.providerID, input.accountID);
+  if (!provider.websiteURL) throw new Error('请先设置官网地址。');
   if (d.sameDay(account.checkInRecord?.completedAt)) return { status: 'alreadyCompleted', message: '今日已签到。' };
   if (account.keys.some((k) => operations.has(k.id))) throw new Error('此账号有 Key 正在测试，请等待完成。');
   return operation(account.id, '正在签到', async () => {
     const attemptedAt = d.now();
+    const verifyOnly = d.requiresStatusCheck(account.checkInRecord, d.toDate(attemptedAt));
     store.transaction((next) => {
       const current = store.find(input.providerID, account.id, null, next).account;
-      current.checkInRecord = { ...current.checkInRecord, attemptedAt, status: 'uncertain' };
+      current.checkInRecord = { completedAt: current.checkInRecord?.completedAt, attemptedAt, status: 'uncertain' };
     });
     let reply;
-    try { reply = await browsers.checkIn(input.providerID, account.id); }
+    try { reply = await browsers.checkIn(input.providerID, account.id, verifyOnly); }
     catch { reply = { status: 'uncertain' }; }
     if (!d.statuses.has(reply?.status)) reply = { status: 'uncertain' };
+    const issue = typeof reply.issue === 'string' && Object.hasOwn(d.checkInIssues, reply.issue) ? reply.issue : null;
     store.transaction((next) => {
       const current = store.find(input.providerID, account.id, null, next).account;
       current.checkInRecord = { ...current.checkInRecord, attemptedAt, status: reply.status,
+        ...(issue ? { issue } : {}),
         ...(['succeeded', 'alreadyCompleted'].includes(reply.status) ? { completedAt: d.now() } : {}) };
       if (['succeeded', 'alreadyCompleted'].includes(reply.status) && typeof reply.balanceValue === 'string') {
         current.balance = reply.balanceValue; current.balanceUnit = String(reply.balanceUnit ?? '');
       }
     });
     const messages = {
-      succeeded: '签到成功。', alreadyCompleted: '今日已签到。', needsLogin: '请在网页登录窗口登录后重试。',
+      succeeded: '签到成功。', alreadyCompleted: '今日已签到。', needsLogin: d.checkInIssues.needsLogin,
       needsVerification: '请在网页登录窗口完成人工验证或授权后重试。', needsGitHubCredentials: '请在网页登录窗口登录 GitHub，或在账号设置中保存 GitHub 凭据。',
-      requiresRelogin: '请重新登录官网领取额度。', creditNotClaimed: '已登录，官网尚未确认今日额度。',
+      requiresRelogin: '请重新登录官网领取额度。', creditNotClaimed: '已登录，官网尚未确认今日额度。当天再次签到只核验领取状态。',
       notEnabled: '站点未开放签到。', unsupported: '未识别签到方式，可在账号设置中指定页面与按钮。',
       balanceFull: '余额已满，暂时无需领取；使用部分额度后可手动重试签到。',
-      uncertain: '签到结果待确认，请先在官网核对，避免重复提交。', failed: '签到失败，请核对官网状态。'
+      uncertain: '签到结果待确认，请在官网核对。当天再次签到只核验结果。', failed: '签到失败，请核对官网状态。'
     };
-    return { status: reply.status, message: messages[reply.status] };
+    let message = messages[reply.status];
+    if (issue) message = d.checkInIssues[issue] + (reply.status === 'uncertain' ? messages.uncertain : '');
+    return { status: reply.status, issue, message };
   });
 }
 
@@ -388,7 +394,7 @@ async function action(name, input = {}) {
 function createWindow() {
   mainWindow = new BrowserWindow({ width: 1280, height: 850, minWidth: 820, minHeight: 600,
     show: !testMode,
-    title: 'API 账号聚合', backgroundColor: '#f2f7fc', icon: path.join(__dirname, 'assets', 'icon.png'),
+    title: 'API 账号聚合', backgroundColor: '#fff8f2', icon: path.join(__dirname, 'assets', 'icon.png'),
     webPreferences: { preload: path.join(__dirname, 'preload.cjs'), contextIsolation: true, sandbox: true,
       nodeIntegration: false, webSecurity: true, spellcheck: false, backgroundThrottling: !testMode } });
   mainWindow.webContents.on('will-navigate', (event, url) => { if (url !== rendererURL) event.preventDefault(); });
@@ -421,7 +427,7 @@ else {
       windowsUpdater = new WindowsUpdater({
         currentVersion: app.getVersion(),
         installed: app.isPackaged && process.platform === 'win32' && isNsisInstalled(process.execPath),
-        mandatoryUpdates: false,
+        mandatoryUpdates: !testMode,
         autoUpdater,
         fetcher: testMode
           ? async () => ({ ok: true, text: async () => '[]' })

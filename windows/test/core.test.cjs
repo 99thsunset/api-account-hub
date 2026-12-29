@@ -92,8 +92,9 @@ test('公益站目录由软件预置，用户不能添加或删除且仍可快�
     { name: '贾维斯公益站', invitationURL: 'https://jarvisai.to/register?aff=U2PFGCFY7TPZ', apiBaseURL: 'https://jarvisai.to/v1' }
   ]);
   const publicCatalog = JSON.parse(fs.readFileSync(path.join(__dirname, '../../community-sites.json'), 'utf8'));
-  assert.deepEqual(publicCatalog.sites.slice(-2), sites.slice(-2).map(({ id, name, invitationURL, apiBaseURL }) =>
-    ({ id, name, invitationURL, apiBaseURL })));
+  for (const { id, name, invitationURL, apiBaseURL } of sites.slice(-2)) {
+    assert.deepEqual(publicCatalog.sites.find((entry) => entry.id === id), { id, name, invitationURL, apiBaseURL });
+  }
   assert.throws(() => store.mutate('saveCommunitySite', { invitationURL: 'https://user:pass@community.example/join',
     apiBaseURL: 'https://api.community.example/v1' }), /不支持/);
   assert.throws(() => store.mutate('deleteCommunitySite', { communitySiteID: site.id }), /不支持/);
@@ -200,6 +201,28 @@ test('每日领取余额已满状态可持久化，且不记为今日领取完�
   const record = d.normalizeSnapshot(source).providers[0].accounts[0].checkInRecord;
   assert.equal(record.status, 'balanceFull');
   assert.equal(d.sameDay(record.completedAt), false);
+});
+
+test('仅当天的待确认记录进入只读核验，旧资料和错误类型可往返', () => {
+  const today = new Date(2026, 11, 29, 23, 58);
+  const tomorrow = new Date(2026, 11, 30, 0, 1);
+  const source = fixture();
+  const account = source.providers[0].accounts[0];
+  for (const status of ['uncertain', 'creditNotClaimed', 'failed', 'needsLogin', 'balanceFull']) {
+    account.checkInRecord = { attemptedAt: today.toISOString(), status };
+    const record = d.normalizeSnapshot(source).providers[0].accounts[0].checkInRecord;
+    assert.equal(d.requiresStatusCheck(record, today), ['uncertain', 'creditNotClaimed'].includes(status));
+    assert.equal(d.requiresStatusCheck(record, tomorrow), false);
+    assert.equal(record.issue, undefined);
+  }
+  for (const issue of Object.keys(d.checkInIssues)) {
+    account.checkInRecord = { attemptedAt: today.toISOString(), status: 'uncertain', issue };
+    const record = d.normalizeSnapshot(source).providers[0].accounts[0].checkInRecord;
+    assert.equal(record.issue, issue);
+    assert.equal(d.requiresStatusCheck(record, today), true);
+  }
+  account.checkInRecord.issue = 'unknown';
+  assert.throws(() => d.normalizeSnapshot(source), /签到错误类型无效/);
 });
 
 test('全局余额探测周期校验并按成功周期、失败重试间隔判断到期', () => {

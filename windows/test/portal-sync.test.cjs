@@ -20,9 +20,13 @@ const { PortalBrowsers } = moduleContext.exports;
 function harness(captured, routes, syncSettings = d.syncSettings()) {
   const calls = [];
   let cleared = false;
+  let visible = false;
+  let focused = false;
   const browser = Object.create(PortalBrowsers.prototype);
   browser.store = { find: () => ({ provider: { websiteURL: 'https://example.test', syncSettings } }) };
-  browser.open = async () => ({ origin: 'https://example.test', window: { webContents: { getURL: () => 'https://example.test/console' } } });
+  const entry = { origin: 'https://example.test', window: { webContents: { getURL: () => 'https://example.test/console' },
+    show: () => { visible = true; }, focus: () => { focused = true; } } };
+  browser.open = async () => entry;
   const window = { __iApiWindowsSync: {
     captured: () => structuredClone(captured),
     clear: () => { cleared = true; },
@@ -34,7 +38,7 @@ function harness(captured, routes, syncSettings = d.syncSettings()) {
     }
   } };
   browser.evaluate = async (_entry, expression) => vm.runInNewContext(expression, { window });
-  return { browser, calls, cleared: () => cleared };
+  return { browser, calls, cleared: () => cleared, visible: () => visible, focused: () => focused };
 }
 
 const status = { success: true, data: { quota_per_unit: 500000, display_in_currency: true } };
@@ -93,6 +97,8 @@ test('余额探测把登录失效明确交给用户处理', async () => {
   });
 
   await assert.rejects(fixture.browser.probeBalance('provider', 'account'), /HTTP 401\/403.*重新登录/);
+  assert.equal(fixture.visible(), true);
+  assert.equal(fixture.focused(), true);
 });
 
 test('余额探测忽略包含余额字段的名单、签到和写入接口', async () => {

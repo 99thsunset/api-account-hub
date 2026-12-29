@@ -16,6 +16,7 @@ struct AccountCheckInSettingsSheet: View {
 
     var body: some View {
         VStack(spacing: 0) {
+            HubSheetHeading(title: "签到设置", symbol: "calendar.badge.clock")
             Form {
                 Section(account.name) {
                     Toggle("每日自动签到", isOn: $settings.isEnabled)
@@ -36,9 +37,9 @@ struct AccountCheckInSettingsSheet: View {
                 if settings.mode != .background {
                     Section("网页签到") {
                         TextField("签到页面（选填）", text: $settings.pagePath, prompt: Text("/console/personal"))
-                            .textFieldStyle(.roundedBorder)
+                            .textFieldStyle(HubTextFieldStyle())
                         TextField("按钮 CSS 选择器（选填）", text: $settings.buttonSelector, prompt: Text("button[data-action=checkin]"))
-                            .textFieldStyle(.roundedBorder)
+                            .textFieldStyle(HubTextFieldStyle())
                         Text("留空会自动查找官网内的签到入口与按钮。特殊站点可指定页面和按钮。")
                             .font(.caption)
                             .foregroundStyle(.secondary)
@@ -63,18 +64,12 @@ struct AccountCheckInSettingsSheet: View {
                 }
             }
             .formStyle(.grouped)
+            .scrollContentBackground(.hidden)
             Divider()
-            HStack {
-                Spacer()
-                Button("取消", role: .cancel) { dismiss() }
-                    .keyboardShortcut(.cancelAction)
-                Button("保存签到设置", action: save)
-                    .keyboardShortcut(.defaultAction)
-                    .buttonStyle(.borderedProminent)
-                    .tint(HubTheme.accent)
-            }
-            .padding(18)
+            HubEditorActions(title: "保存签到设置", onSave: save)
         }
+        .background { HubBackdrop() }
+        .tint(HubTheme.accent)
         .frame(minWidth: 500, idealWidth: 560, minHeight: 440, idealHeight: 540)
         .onChange(of: settings) { _, _ in errorMessage = nil }
     }

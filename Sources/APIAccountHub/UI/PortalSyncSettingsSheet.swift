@@ -19,6 +19,7 @@ struct PortalSyncSettingsSheet: View {
 
     var body: some View {
         VStack(spacing: 0) {
+            HubSheetHeading(title: "同步设置", symbol: "arrow.triangle.2.circlepath")
             Form {
                 Section("站点接口") {
                     endpointField("API Key 列表", text: $settings.keysEndpoint, placeholder: "/api/token/")
@@ -66,31 +67,27 @@ struct PortalSyncSettingsSheet: View {
                 }
             }
             .formStyle(.grouped)
+            .scrollContentBackground(.hidden)
 
             Divider()
 
-            HStack {
-                Spacer()
-                Button("取消", role: .cancel) { dismiss() }
-                    .keyboardShortcut(.cancelAction)
-                Button("保存同步设置", action: save)
-                    .keyboardShortcut(.defaultAction)
-            }
-            .padding(18)
+            HubEditorActions(title: "保存同步设置", onSave: save)
         }
+        .background { HubBackdrop() }
+        .tint(HubTheme.accent)
         .frame(minWidth: 520, idealWidth: 600, minHeight: 590, idealHeight: 700)
         .onChange(of: settings) { _, _ in errorMessage = nil }
     }
 
     private func endpointField(_ title: String, text: Binding<String>, placeholder: String) -> some View {
         TextField(title, text: text, prompt: Text(placeholder))
-            .textFieldStyle(.roundedBorder)
+            .textFieldStyle(HubTextFieldStyle())
             .font(.system(.body, design: .monospaced))
     }
 
     private func mappingField(_ title: String, text: Binding<String>, placeholder: String) -> some View {
         TextField(title, text: text, prompt: Text(placeholder))
-            .textFieldStyle(.roundedBorder)
+            .textFieldStyle(HubTextFieldStyle())
             .font(.system(.body, design: .monospaced))
     }
 

@@ -60,11 +60,11 @@ struct PortalLoginSheet: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.horizontal, 14)
                     .padding(.vertical, 8)
-                    .background(.regularMaterial)
+                    .background(HubTheme.surface)
             }
 
             PortalWebView(browser: browser)
-                .background(.white)
+                .background(Color(nsColor: .textBackgroundColor))
 
             if let statusMessage {
                 Label(statusMessage, systemImage: "checkmark.circle.fill")
@@ -73,7 +73,7 @@ struct PortalLoginSheet: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.horizontal, 16)
                     .padding(.vertical, 10)
-                    .background(.regularMaterial)
+                    .background(HubTheme.surface)
             }
 
             if let syncDiagnosis {
@@ -89,7 +89,7 @@ struct PortalLoginSheet: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.horizontal, 16)
                 .padding(.vertical, 8)
-                .background(.regularMaterial)
+                .background(HubTheme.surface)
             }
 
             if !syncWarnings.isEmpty {
@@ -100,10 +100,10 @@ struct PortalLoginSheet: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.horizontal, 16)
                     .padding(.vertical, 10)
-                    .background(.regularMaterial)
+                    .background(HubTheme.surface)
             }
 
-            if let statusError {
+            if let statusError = browser.loadIssue?.errorDescription ?? statusError {
                 Label(statusError, systemImage: "exclamationmark.circle.fill")
                     .font(.callout)
                     .foregroundStyle(.red)
@@ -111,9 +111,10 @@ struct PortalLoginSheet: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.horizontal, 16)
                     .padding(.vertical, 10)
-                    .background(.regularMaterial)
+                    .background(HubTheme.surface)
             }
         }
+        .tint(HubTheme.accent)
         .frame(minWidth: 620, idealWidth: 900, minHeight: 480, idealHeight: 680)
         .sheet(isPresented: $showsSyncSettings) {
             PortalSyncSettingsSheet(provider: providerWithSyncSettings) { settings in
@@ -153,18 +154,17 @@ struct PortalLoginSheet: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .buttonStyle(.bordered)
-        .controlSize(.regular)
+        .buttonStyle(HubButtonStyle())
         .padding(.horizontal, 14)
         .padding(.vertical, 11)
-        .background(.regularMaterial)
+        .background(HubTheme.surface)
         .overlay(alignment: .bottom) {
             Rectangle()
                 .fill(HubTheme.separator.opacity(0.7))
                 .frame(height: 1)
         }
         .overlay(alignment: .top) {
-            if !browser.isReady, !browser.isLoading {
+            if !browser.isReady, !browser.isLoading, browser.loadIssue == nil {
                 Text(canFillCredentials
                     ? (account.autoLoginEnabled ? "登录页会尝试填入凭据；受支持站点在手动完成协议和验证后可自动登录。" : "登录页面加载后会自动填入已保存的账号密码，不会自动提交。")
                     : "请先在账号资料中保存登录账号和密码。")
@@ -197,13 +197,15 @@ struct PortalLoginSheet: View {
             .accessibilityLabel("前进")
 
             Button {
-                browser.webView?.reload()
+                if browser.webView?.url == nil { browser.open(provider.websiteURL) }
+                else { browser.webView?.reload() }
             } label: {
                 Image(systemName: "arrow.clockwise")
             }
             .help("重新载入")
             .accessibilityLabel("重新载入")
         }
+        .buttonStyle(HubButtonStyle(iconOnly: true))
     }
 
     private var accountLocation: some View {
@@ -257,17 +259,12 @@ struct PortalLoginSheet: View {
                     Label("同步数据", systemImage: "arrow.triangle.2.circlepath")
                 }
             }
-            .buttonStyle(.borderedProminent)
-            .tint(HubTheme.accent)
+            .buttonStyle(HubButtonStyle(primary: true))
             .disabled(isSyncing || isFilling || isCheckingIn || !browser.isReady)
             .help(syncButtonHelp)
 
             Button(action: checkIn) {
-                if isCheckingIn {
-                    ProgressView().controlSize(.small)
-                } else {
-                    Label("签到", systemImage: "calendar.badge.checkmark")
-                }
+                Label(isCheckingIn ? "签到中" : "签到", systemImage: isCheckingIn ? "clock" : "calendar.badge.checkmark")
             }
             .disabled(isCheckingIn || isSyncing || isFilling || !browser.isReady)
             .help("使用当前账号的网页登录会话执行签到")
@@ -277,6 +274,7 @@ struct PortalLoginSheet: View {
             } label: {
                 Image(systemName: "slider.horizontal.3")
             }
+            .buttonStyle(HubButtonStyle(iconOnly: true))
             .disabled(isSyncing || isFilling || isCheckingIn)
             .help("同步设置，可选")
             .accessibilityLabel("同步设置，可选")
@@ -362,7 +360,7 @@ struct PortalLoginSheet: View {
                 if result.status.isSuccessful {
                     statusMessage = result.status.title
                 } else {
-                    statusError = "\(result.status.title)。\(result.status.guidance)"
+                    statusError = "\(result.status.title(for: result.issue))。\(result.status.guidance(for: result.issue))"
                 }
             } catch {
                 statusError = error.localizedDescription
@@ -391,6 +389,7 @@ private final class PortalBrowserModel: NSObject, ObservableObject, WKNavigation
     @Published private(set) var currentURL: String?
     @Published private(set) var isLoading = false
     @Published private(set) var isReady = false
+    @Published private(set) var loadIssue: AccountCheckInIssue?
     @Published private(set) var completedNavigationCount = 0
 
     let webView: WKWebView?
@@ -403,7 +402,7 @@ private final class PortalBrowserModel: NSObject, ObservableObject, WKNavigation
         let messageHandler = PortalCaptureMessageHandler()
 
         let configuration = WKWebViewConfiguration()
-        configuration.websiteDataStore = WKWebsiteDataStore(forIdentifier: accountID)
+        configuration.websiteDataStore = PortalBrowserSession.dataStore(for: accountID)
         if let websiteOrigin, let script = PortalCheckInService.bootstrap(for: websiteOrigin) {
             configuration.userContentController.addUserScript(WKUserScript(
                 source: script, injectionTime: .atDocumentStart, forMainFrameOnly: true
@@ -641,12 +640,14 @@ private final class PortalBrowserModel: NSObject, ObservableObject, WKNavigation
     }
 
     func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) {
+        loadIssue = nil
         isLoading = true
         isReady = false
         currentURL = webView.url?.absoluteString
     }
 
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+        loadIssue = nil
         isLoading = false
         isReady = true
         currentURL = webView.url?.absoluteString
@@ -654,8 +655,10 @@ private final class PortalBrowserModel: NSObject, ObservableObject, WKNavigation
     }
 
     func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
+        if (error as? URLError)?.code == .cancelled, webView.isLoading { return }
         isLoading = false
-        isReady = webView.url != nil
+        isReady = false
+        loadIssue = PortalBrowserSession.loadIssue(for: error)
         currentURL = webView.url?.absoluteString
     }
 
@@ -664,9 +667,13 @@ private final class PortalBrowserModel: NSObject, ObservableObject, WKNavigation
         didFailProvisionalNavigation navigation: WKNavigation!,
         withError error: Error
     ) {
+        self.webView(webView, didFail: navigation, withError: error)
+    }
+
+    func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
         isLoading = false
-        isReady = webView.url != nil
-        currentURL = webView.url?.absoluteString
+        isReady = false
+        loadIssue = .browserTerminated
     }
 
     func webView(

@@ -3,28 +3,29 @@ import SwiftUI
 struct BatchCheckInSheet: View {
     @ObservedObject var store: AccountStore
     var providerID: UUID?
+    var initialAccountIDs: Set<UUID>?
 
     @Environment(\.dismiss) private var dismiss
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var selectedAccountIDs = Set<UUID>()
+    @State private var search = ""
     @State private var showsResults = false
     @State private var errorMessage: String?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            VStack(alignment: .leading, spacing: 8) {
-                Text("批量签到")
-                    .font(.title2.weight(.semibold))
-                Text("按顺序执行所选账号，自动跳过今日已签到的账号。需要登录或验证的账号会显示处理提示。")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            .padding(20)
+            HubSheetHeading(title: "批量签到", symbol: "calendar.badge.checkmark")
+                .padding(.bottom, HubTheme.Layout.controlSpacing)
 
             if let progress = store.batchCheckInProgress, showsResults || progress.isRunning {
                 progressContent(progress)
             } else {
+                Text("按顺序执行所选账号，自动跳过今日已签到的账号。需要登录或验证的账号会显示处理提示。")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.horizontal, HubTheme.Layout.sectionSpacing)
+                    .padding(.bottom, HubTheme.Layout.sectionSpacing)
                 selectionContent
             }
 
@@ -37,17 +38,18 @@ struct BatchCheckInSheet: View {
             }
             Divider()
             footer
-                .padding(16)
+                .buttonStyle(HubButtonStyle())
+                .padding(HubTheme.Layout.cardPadding)
         }
-        .background(HubTheme.canvas)
+        .background { HubBackdrop() }
         .tint(HubTheme.accent)
-        .frame(minWidth: 520, idealWidth: 620, minHeight: 580, idealHeight: 700)
+        .frame(minWidth: 520, idealWidth: 620, minHeight: 490, idealHeight: 660)
         .onAppear {
-            selectedAccountIDs = eligibleAccountIDs
+            selectedAccountIDs = defaultSelection
             showsResults = store.batchCheckInProgress.map { $0.isRunning || providerID == nil } ?? false
         }
-        .onChange(of: store.providers) { _, _ in
-            selectedAccountIDs.formIntersection(eligibleAccountIDs)
+        .onChange(of: eligibleAccountIDs) { _, eligible in
+            selectedAccountIDs.formIntersection(eligible)
         }
     }
 
@@ -55,47 +57,76 @@ struct BatchCheckInSheet: View {
         store.providers.filter { providerID == nil || $0.id == providerID }
     }
 
+    private var defaultSelection: Set<UUID> {
+        let eligible = eligibleAccountIDs
+        return initialAccountIDs?.intersection(eligible) ?? eligible
+    }
+
     private var eligibleAccountIDs: Set<UUID> {
         Set(scopedProviders.filter { $0.websiteURL != nil }.flatMap(\.accounts).filter {
-            $0.checkInRecord?.completedToday() != true && !store.checkingInAccountIDs.contains($0.id)
+            $0.checkInRecord?.completedToday() != true
+                && !store.checkingInAccountIDs.contains($0.id)
+                && !store.probingBalanceAccountIDs.contains($0.id)
         }.map(\.id))
     }
 
     private var selectionContent: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            HStack(spacing: 12) {
-                Button("全选待签到") { selectedAccountIDs = eligibleAccountIDs }
-                    .disabled(eligibleAccountIDs.isEmpty)
+        let filter = WorkbenchFilter(search)
+        let groups = scopedProviders.compactMap { provider -> RelayProvider? in
+            var group = provider
+            if !filter.matches(provider.name) {
+                group.accounts = provider.accounts.filter(filter.matches)
+            }
+            return group.accounts.isEmpty ? nil : group
+        }
+        let eligible = eligibleAccountIDs
+        let visible = Set(groups.flatMap(\.accounts).map(\.id)).intersection(eligible)
+        let hidden = selectedAccountIDs.subtracting(visible).count
+        return VStack(alignment: .leading, spacing: 0) {
+            HubSearchField(prompt: "搜索站点、账号或 Key 名称", text: $search)
+                .padding(.horizontal, 20).padding(.bottom, 12)
+            HStack(spacing: HubTheme.Layout.controlSpacing) {
+                Button(filter.query.isEmpty ? "全选待签到" : "只选搜索结果") { selectedAccountIDs = visible }
+                    .disabled(visible.isEmpty)
                 Button("清空") { selectedAccountIDs = [] }
                     .disabled(selectedAccountIDs.isEmpty)
                 Spacer()
+                if hidden > 0 {
+                    Button("另有 \(hidden) 个已选，显示全部") { search = "" }
+                }
                 Text("已选 \(selectedAccountIDs.count) 个账号")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
-            .padding(.horizontal, 20)
-            .padding(.bottom, 12)
+            .buttonStyle(HubButtonStyle())
+            .padding(.horizontal, HubTheme.Layout.sectionSpacing)
+            .padding(.bottom, HubTheme.Layout.cardSpacing)
 
             if scopedProviders.flatMap(\.accounts).isEmpty {
                 ContentUnavailableView("还没有账号", systemImage: "person.crop.circle", description: Text("添加账号并登录官网后即可批量签到。"))
+            } else if groups.isEmpty {
+                HubNoMatches { search = "" }
             } else {
                 List {
-                    ForEach(scopedProviders.filter { !$0.accounts.isEmpty }) { provider in
+                    ForEach(groups) { provider in
                         Section(provider.name) {
                             ForEach(provider.accounts) { account in
-                                accountChoice(account, provider: provider)
+                                accountChoice(account, provider: provider, enabled: eligible.contains(account.id))
                             }
                         }
                     }
                 }
                 .listStyle(.inset)
                 .scrollContentBackground(.hidden)
+                .hubPanel()
+                .padding(.horizontal, HubTheme.Layout.sectionSpacing)
+                .padding(.bottom, HubTheme.Layout.cardSpacing)
             }
         }
         .frame(maxHeight: .infinity)
     }
 
-    private func accountChoice(_ account: ProviderAccount, provider: RelayProvider) -> some View {
+    private func accountChoice(_ account: ProviderAccount, provider: RelayProvider, enabled: Bool) -> some View {
         Toggle(isOn: Binding(
             get: { selectedAccountIDs.contains(account.id) },
             set: { selected in
@@ -107,19 +138,21 @@ struct BatchCheckInSheet: View {
                 Text(account.name)
                     .lineLimit(1)
                 Spacer()
-                Text(selectionStatus(account, provider: provider))
+                Label(selectionStatus(account, provider: provider), systemImage: account.checkInRecord?.completedToday() == true
+                      ? "checkmark.circle.fill" : enabled ? "calendar" : "info.circle")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
+            .frame(minHeight: HubTheme.Layout.controlHeight)
         }
         .toggleStyle(.checkbox)
-        .disabled(!eligibleAccountIDs.contains(account.id))
-        .padding(.vertical, 4)
+        .disabled(!enabled)
     }
 
     private func selectionStatus(_ account: ProviderAccount, provider: RelayProvider) -> String {
         if account.checkInRecord?.completedToday() == true { return "今日已签到" }
         if store.checkingInAccountIDs.contains(account.id) { return "正在签到" }
+        if store.probingBalanceAccountIDs.contains(account.id) { return "正在探测余额" }
         if provider.websiteURL == nil { return "请补充官网地址" }
         return "待签到"
     }
@@ -130,45 +163,37 @@ struct BatchCheckInSheet: View {
 
         return VStack(alignment: .leading, spacing: 12) {
             if progress.isRunning {
-                CheckInLoadingAnimationView(
-                    videoResourceName: "api-queue-checkin",
-                    posterResourceName: "api-queue-checkin-poster",
-                    title: "YOUNG API DAY",
-                    status: "正在依次签到…",
-                    accessibilityLabel: "批量签到队列动画，账号正在依次签到"
-                )
-                .aspectRatio(16.0 / 9.0, contentMode: .fit)
-                .padding(.horizontal, 20)
+                BatchCheckInAnimation()
+                    .frame(height: 156)
+                    .padding(.horizontal, HubTheme.Layout.sectionSpacing)
             }
 
-            VStack(alignment: .leading, spacing: 8) {
+            VStack(alignment: .leading, spacing: HubTheme.Layout.controlSpacing) {
                 HStack {
-                    Text(progress.isCancelling ? (progress.isRunning ? "正在停止" : "任务已停止") : progress.isRunning ? "正在签到" : "签到已结束")
-                        .font(.headline)
+                    Text(progressTitle(progress)).font(.headline)
+                    Text("成功 \(progress.successfulCount) 个")
+                        .font(.callout).foregroundStyle(.secondary)
                     Spacer()
-                    Text("\(progress.completedCount) / \(progress.items.count)")
+                    Text("已完成 \(progress.completedCount) / \(progress.items.count)")
                         .monospacedDigit()
                         .foregroundStyle(.secondary)
                 }
                 ProgressView(value: Double(progress.completedCount), total: Double(max(1, progress.items.count)))
-                Text("成功 \(progress.successfulCount) 个，逐项结果见下方。")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
-            .padding(.horizontal, 20)
-
-            if let runningItem {
-                VStack(alignment: .leading, spacing: 5) {
-                    Text("当前账号 · \(progress.completedCount + 1)/\(progress.items.count)")
-                        .font(.subheadline.weight(.medium))
-                    Text("\(runningItem.providerName) / \(runningItem.accountName)")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(2)
+                    .progressViewStyle(HubProgressStyle())
+                    .accessibilityLabel("批量签到进度")
+                if let runningItem {
+                    HStack(alignment: .firstTextBaseline, spacing: HubTheme.Layout.controlSpacing) {
+                        Text("当前账号").foregroundStyle(.secondary).fixedSize()
+                        Text("\(runningItem.providerName) / \(runningItem.accountName)")
+                            .lineLimit(2)
+                            .help("\(runningItem.providerName) / \(runningItem.accountName)")
+                    }
+                    .font(.callout)
+                    .accessibilityElement(children: .combine)
                 }
-                .accessibilityElement(children: .combine)
-                .padding(.horizontal, 20)
             }
+            .padding(.horizontal, HubTheme.Layout.sectionSpacing)
+            .padding(.top, progress.isRunning ? 0 : HubTheme.Layout.cardPadding)
 
             ScrollViewReader { proxy in
                 List(visibleItems) { item in
@@ -185,7 +210,7 @@ struct BatchCheckInSheet: View {
                             Text(item.providerName)
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
-                            Text(resultDescription(item.state))
+                            Text(resultDescription(item))
                                 .font(.caption)
                                 .foregroundStyle(resultColor(item.state))
                                 .fixedSize(horizontal: false, vertical: true)
@@ -220,7 +245,8 @@ struct BatchCheckInSheet: View {
                         .disabled(progress.isCancelling)
                 } else {
                     Button("重新选择账号") {
-                        selectedAccountIDs = eligibleAccountIDs
+                        selectedAccountIDs = defaultSelection
+                        search = ""
                         showsResults = false
                         errorMessage = nil
                     }
@@ -234,25 +260,31 @@ struct BatchCheckInSheet: View {
                 Spacer()
                 Button("签到所选账号（\(selectedAccountIDs.count)）") {
                     do {
-                        try store.startBatchCheckIn(accountIDs: selectedAccountIDs)
+                        try store.startBatchCheckIn(accountIDs: selectedAccountIDs.intersection(eligibleAccountIDs))
                         showsResults = true
                         errorMessage = nil
                     } catch {
                         errorMessage = error.localizedDescription
                     }
                 }
-                .buttonStyle(.borderedProminent)
+                .buttonStyle(HubButtonStyle(primary: true))
                 .keyboardShortcut(.defaultAction)
                 .disabled(selectedAccountIDs.isEmpty || store.startupError != nil)
             }
         }
     }
 
-    private func resultDescription(_ state: BatchCheckInItem.State) -> String {
-        switch state {
+    private func progressTitle(_ progress: BatchCheckInProgress) -> String {
+        if progress.isCancelling { return progress.isRunning ? "正在停止" : "任务已停止" }
+        return progress.isRunning ? "正在签到" : "签到已结束"
+    }
+
+    private func resultDescription(_ item: BatchCheckInItem) -> String {
+        switch item.state {
         case .pending: "等待签到"
         case .running: "正在签到"
-        case let .completed(status): status.isSuccessful ? status.title : "\(status.title)。\(status.guidance)"
+        case let .completed(status):
+            status.isSuccessful ? status.title : "\(status.title(for: item.issue))。\(status.guidance(for: item.issue))"
         case let .failed(message), let .skipped(message): message
         }
     }

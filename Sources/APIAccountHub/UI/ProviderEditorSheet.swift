@@ -23,17 +23,18 @@ struct ProviderEditorSheet: View {
 
     var body: some View {
         VStack(spacing: 0) {
+            HubSheetHeading(title: existingProvider == nil ? "添加中转站" : "编辑中转站", symbol: "server.rack")
             Form {
                 Section("站点信息") {
                     TextField("中转站名称", text: $name)
-                        .textFieldStyle(.roundedBorder)
+                        .textFieldStyle(HubTextFieldStyle())
 
                     TextField("服务商官网地址", text: $websiteURL)
-                        .textFieldStyle(.roundedBorder)
+                        .textFieldStyle(HubTextFieldStyle())
                         .font(.system(.body, design: .monospaced))
 
                     TextField("API 请求地址", text: $baseURL)
-                        .textFieldStyle(.roundedBorder)
+                        .textFieldStyle(HubTextFieldStyle())
                         .font(.system(.body, design: .monospaced))
 
                     Text("官网用于快速打开服务商网站。API 连通测试会请求 API 地址下的 /models。")
@@ -63,19 +64,14 @@ struct ProviderEditorSheet: View {
                 }
             }
             .formStyle(.grouped)
+            .scrollContentBackground(.hidden)
 
             Divider()
 
-            HStack {
-                Spacer()
-                Button("取消", role: .cancel) { dismiss() }
-                    .keyboardShortcut(.cancelAction)
-                Button("保存", action: save)
-                    .keyboardShortcut(.defaultAction)
-                    .disabled(!canSave)
-            }
-            .padding(18)
+            HubEditorActions(title: "保存", canSave: canSave, onSave: save)
         }
+        .background { HubBackdrop() }
+        .tint(HubTheme.accent)
         .frame(minWidth: 500, idealWidth: 560, maxWidth: 680, minHeight: 390)
         .onChange(of: baseURL) { _, _ in errorMessage = nil }
         .onChange(of: websiteURL) { _, _ in errorMessage = nil }

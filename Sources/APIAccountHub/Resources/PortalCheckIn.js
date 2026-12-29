@@ -146,12 +146,22 @@ function installPortalCheckIn(expectedOrigin) {
                 headers, signal: controller.signal
             });
             return { status: response.status, body: await readJSON(response) };
-        } catch (_) {
-            return { status: 0, body: null };
+        } catch (error) {
+            const timedOut = controller.signal.aborted || error?.name === 'TimeoutError';
+            return { status: 0, body: null, issue: timedOut ? 'networkTimeout' : 'networkFailure' };
         } finally {
             clearTimeout(timer);
             controllers.delete(controller);
         }
+    };
+    const networkIssue = (response) => {
+        if (response?.status === 408 || response?.status === 504) return 'networkTimeout';
+        if (response?.status === 502 || response?.status === 503) return 'networkFailure';
+        return response?.issue;
+    };
+    const unconfirmed = (submitted, confirmed) => {
+        const issue = confirmed?.status === 401 ? 'needsLogin' : networkIssue(submitted) || networkIssue(confirmed);
+        return result('uncertain', issue ? { issue } : {});
     };
     const apiState = (response, protocol) => {
         const { status, body } = response;
@@ -193,6 +203,8 @@ function installPortalCheckIn(expectedOrigin) {
         if (cancelled) return result('uncertain');
         if (location.origin !== expectedOrigin) return result('needsLogin');
         const state = openMindsState(status);
+        const issue = networkIssue(status);
+        if (issue) return result('failed', { issue, retryableLoad: true });
         if (state !== 'ready') return result(state, state === 'alreadyCompleted' ? openMindsBalance(status.body) : {});
         if (requiresVerification()) return result('needsVerification');
 
@@ -226,9 +238,10 @@ function installPortalCheckIn(expectedOrigin) {
         const submittedSucceeded = submitted && submitted.status >= 200 && submitted.status < 300
             && !submitted.body?.error && submitted.body?.success !== false
             && finiteAmount(submitted.body?.amount) && Number(submitted.body.amount) > 0;
+        let confirmed;
         for (let attempt = 0; attempt < (selector === null ? 1 : 4); attempt++) {
             if (selector !== null) await new Promise((resolve) => setTimeout(resolve, 350));
-            const confirmed = await request('/claim/api/status');
+            confirmed = await request('/claim/api/status');
             const confirmedState = openMindsState(confirmed);
             if (confirmedState === 'alreadyCompleted') {
                 const success = selector !== null || submittedSucceeded;
@@ -240,13 +253,11 @@ function installPortalCheckIn(expectedOrigin) {
         // Status can lag behind that write, so use it for balance/recovery without overriding the receipt.
         if (selector === null && submittedSucceeded) return result('succeeded');
         if (submitted?.status === 401) return result('needsLogin');
-        return result(failureStatus(submitted?.body, 'uncertain'));
+        const failure = failureStatus(submitted?.body, 'uncertain');
+        return failure === 'uncertain' ? unconfirmed(submitted, confirmed) : result(failure);
     };
 
-    const background = async (prefix) => {
-        if (location.origin !== expectedOrigin) return result('needsLogin');
-        if (requiresLogin()) return result('needsLogin');
-        if (openMindsPortal) return claimOpenMinds();
+    const readStatus = async (prefix) => {
         const timezone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'Asia/Shanghai';
         const siteMonth = new Intl.DateTimeFormat('en-CA', {
             timeZone: 'Asia/Shanghai', year: 'numeric', month: '2-digit'
@@ -267,53 +278,89 @@ function installPortalCheckIn(expectedOrigin) {
         for (const candidate of candidates) {
             for (const base of prefixes) {
                 const statusPath = base + candidate.status;
-                const state = apiState(await request(statusPath), candidate.protocol);
+                const response = await request(statusPath);
+                if (cancelled) return result('uncertain');
+                const issue = networkIssue(response);
+                if (issue) return result('failed', { issue, retryableLoad: true });
+                const state = apiState(response, candidate.protocol);
                 if (state === 'alreadyCompleted') return result(state);
-                if (state !== 'ready') {
-                    if (state !== 'unsupported') failure = state;
-                    continue;
-                }
-                if (candidate.protocol === 'new-api') {
-                    const site = await request(base + '/api/status');
-                    if (site.body?.data?.turnstile_check === true || site.body?.data?.turnstile_enabled === true) {
-                        return result('needsVerification', { allowPageFallback: true });
-                    }
-                }
-                // Exactly one write. After a timeout only the status endpoint is read again.
-                const submitted = await request(base + candidate.submit, 'POST');
-                const body = submitted.body;
-                const data = body?.data;
-                if (candidate.protocol === 'xingchi' && responseReason(body) === 'CHECKIN_ALREADY_CLAIMED') {
-                    return result('alreadyCompleted');
-                }
-                const success = submitted.status >= 200 && submitted.status < 300 && (
-                    candidate.protocol === 'new-api'
-                        ? body?.success === true && typeof data?.checkin_date === 'string' && finiteAmount(data?.quota_awarded)
-                        : candidate.protocol === 'xingchi'
-                            ? (body?.code === 0 || body?.code === '0') && finiteAmount(data?.amount)
-                                && Number(data.amount) >= 0 && data?.status?.claimed_today === true
-                        : candidate.protocol === 'apifuli'
-                            ? body?.code === 0 && finiteAmount(data?.reward) && Number(data.reward) >= 0
-                        : body?.code === 0 && finiteAmount(data?.new_balance) && typeof data?.checked_in_at === 'string'
-                );
-                if (success) {
-                    if (candidate.protocol === 'sub2api-pro') return result('succeeded', { balanceValue: String(data.new_balance) });
-                    if (candidate.protocol === 'xingchi') return result('succeeded');
-                    if (candidate.protocol === 'apifuli') {
-                        const confirmed = apiState(await request(statusPath), candidate.protocol);
-                        return result(confirmed === 'alreadyCompleted' ? 'succeeded' : 'uncertain');
-                    }
-                    const profile = await request(base + '/api/user/self');
-                    const quota = profile.body?.success === true ? profile.body?.data?.quota : null;
-                    return result('succeeded', finiteAmount(quota) ? { balanceValue: String(quota), balanceUnit: '额度' } : {});
-                }
-                const confirmed = apiState(await request(statusPath), candidate.protocol);
-                if (confirmed === 'alreadyCompleted') return result('alreadyCompleted');
-                return result(failureStatus(body, 'uncertain'));
+                if (state === 'needsLogin') return result(state, { allowPageFallback: false });
+                if (state === 'ready') return { status: state, candidate, base, statusPath };
+                if (state !== 'unsupported') failure = state;
             }
         }
         if (failure === 'unsupported' && loginTriggeredCheckIn) return result('requiresRelogin');
-        return result(failure, { allowPageFallback: ['unsupported', 'failed', 'needsLogin', 'needsVerification'].includes(failure) });
+        return result(failure, { allowPageFallback: ['unsupported', 'failed', 'needsVerification'].includes(failure) });
+    };
+
+    // Status may lag behind an interrupted write. Recovery cannot reach a click or POST.
+    const verify = async (prefix) => {
+        if (cancelled) return result('uncertain');
+        if (location.origin !== expectedOrigin || requiresLogin()) return result('uncertain', { issue: 'needsLogin' });
+        if (openMindsPortal) {
+            const response = await request('/claim/api/status');
+            if (openMindsState(response) === 'alreadyCompleted') return result('alreadyCompleted', openMindsBalance(response.body));
+            return unconfirmed(null, response);
+        }
+        const controls = [...document.querySelectorAll('button, [role="button"], a[href]')].filter(visible);
+        if (controls.some((control) => completedText.test(label(control)))) return result('alreadyCompleted');
+        const state = await readStatus(prefix);
+        if (state.status === 'alreadyCompleted') return state;
+        if (state.status === 'needsLogin' || state.status === 'needsVerification') return result('uncertain', { issue: state.status });
+        return result('uncertain', state.issue ? { issue: state.issue } : {});
+    };
+
+    const background = async (prefix) => {
+        if (location.origin !== expectedOrigin || requiresLogin()) return result('needsLogin');
+        if (openMindsPortal) return claimOpenMinds();
+        const state = await readStatus(prefix);
+        if (state.status !== 'ready') return state;
+        const { candidate, base, statusPath } = state;
+        if (candidate.protocol === 'new-api') {
+            const site = await request(base + '/api/status');
+            const issue = networkIssue(site);
+            if (issue) return result('failed', { issue, retryableLoad: true });
+            if (site.status === 401) return result('needsLogin');
+            if (site.body?.data?.turnstile_check === true || site.body?.data?.turnstile_enabled === true) {
+                return result('needsVerification', { allowPageFallback: true });
+            }
+        }
+        if (cancelled) return result('uncertain');
+        if (location.origin !== expectedOrigin || requiresLogin()) return result('needsLogin');
+        // Exactly one write. After a timeout only the status endpoint is read again.
+        const submitted = await request(base + candidate.submit, 'POST');
+        const body = submitted.body;
+        const data = body?.data;
+        if (candidate.protocol === 'xingchi' && responseReason(body) === 'CHECKIN_ALREADY_CLAIMED') {
+            return result('alreadyCompleted');
+        }
+        const success = submitted.status >= 200 && submitted.status < 300 && (
+            candidate.protocol === 'new-api'
+                ? body?.success === true && typeof data?.checkin_date === 'string' && finiteAmount(data?.quota_awarded)
+                : candidate.protocol === 'xingchi'
+                    ? (body?.code === 0 || body?.code === '0') && finiteAmount(data?.amount)
+                        && Number(data.amount) >= 0 && data?.status?.claimed_today === true
+                : candidate.protocol === 'apifuli'
+                    ? body?.code === 0 && finiteAmount(data?.reward) && Number(data.reward) >= 0
+                : body?.code === 0 && finiteAmount(data?.new_balance) && typeof data?.checked_in_at === 'string'
+        );
+        if (success) {
+            if (candidate.protocol === 'sub2api-pro') return result('succeeded', { balanceValue: String(data.new_balance) });
+            if (candidate.protocol === 'xingchi') return result('succeeded');
+            if (candidate.protocol === 'apifuli') {
+                const confirmed = await request(statusPath);
+                return apiState(confirmed, candidate.protocol) === 'alreadyCompleted'
+                    ? result('succeeded') : unconfirmed(submitted, confirmed);
+            }
+            const profile = await request(base + '/api/user/self');
+            const quota = profile.body?.success === true ? profile.body?.data?.quota : null;
+            return result('succeeded', finiteAmount(quota) ? { balanceValue: String(quota), balanceUnit: '额度' } : {});
+        }
+        const confirmed = await request(statusPath);
+        if (apiState(confirmed, candidate.protocol) === 'alreadyCompleted') return result('alreadyCompleted');
+        if (submitted.status === 401) return result('needsLogin', { submitted: true });
+        const failure = failureStatus(body, 'uncertain');
+        return failure === 'uncertain' ? unconfirmed(submitted, confirmed) : result(failure, { submitted: true });
     };
 
     const page = async (selector, allowNavigation) => {
@@ -367,8 +414,8 @@ function installPortalCheckIn(expectedOrigin) {
             if (controls.some((control) => completedText.test(label(control)))) return result('succeeded');
             const notices = [...document.querySelectorAll(noticeSelector)].filter(visible);
             if (notices.some((notice) => !previousNotices.has(label(notice)) && completedText.test(label(notice)))) return result('succeeded');
-            if (requiresLogin()) return result('needsLogin');
-            if (requiresVerification()) return result('needsVerification');
+            if (requiresLogin()) return result('uncertain', { issue: 'needsLogin' });
+            if (requiresVerification()) return result('uncertain', { issue: 'needsVerification' });
         }
         return result('uncertain');
     };
@@ -386,5 +433,5 @@ function installPortalCheckIn(expectedOrigin) {
             headers: { ...sessionHeaders, Accept: 'application/json' }, signal
         });
     };
-    window.__iApiCheckIn = { background, page, cancel, syncGet };
+    window.__iApiCheckIn = { background, page, verify, cancel, syncGet };
 }

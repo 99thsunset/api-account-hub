@@ -5,6 +5,24 @@ import XCTest
 
 final class BatchCheckInTests: XCTestCase {
     @MainActor
+    func testBatchDoesNotLosePendingStatusWhenVerificationFails() async throws {
+        let pending = ProviderAccount(name: "待核验", checkInRecord: AccountCheckInRecord(attemptedAt: .now, status: .uncertain))
+        let next = ProviderAccount(name: "新任务")
+        let provider = RelayProvider(name: "A", baseURL: "https://a.example/v1", websiteURL: "https://a.example", accounts: [pending, next])
+        let service = BatchTestService()
+        service.failAccountIDs = [pending.id]
+        let store = AccountStore(
+            metadataStore: BatchTestMetadata(providers: [provider]), secretVault: BatchTestVault(), checkInService: service
+        )
+        try store.startBatchCheckIn(accountIDs: [pending.id, next.id])
+        try await waitUntil { store.batchCheckInProgress?.isRunning == false }
+        XCTAssertEqual(service.verifications, [true, false])
+        XCTAssertEqual(store.providers[0].accounts[0].checkInRecord?.status, .uncertain)
+        XCTAssertTrue(store.providers[0].accounts[1].checkInRecord?.completedToday() == true)
+        XCTAssertTrue(store.checkingInAccountIDs.isEmpty)
+    }
+
+    @MainActor
     func testBatchUsesSelectedAccountsAcrossSitesAndSkipsCompletedAccounts() async throws {
         let first = ProviderAccount(name: "站点 A 账号")
         let completed = ProviderAccount(
@@ -143,6 +161,7 @@ final class BatchCheckInTests: XCTestCase {
 @MainActor
 private final class BatchTestService: PortalCheckInPerforming {
     var accountIDs: [UUID] = []
+    var verifications: [Bool] = []
     var statuses: [UUID: AccountCheckInStatus] = [:]
     var failAccountIDs = Set<UUID>()
     var waitForCancellation = false
@@ -154,9 +173,11 @@ private final class BatchTestService: PortalCheckInPerforming {
         accountID: UUID,
         settings: AccountCheckInSettings,
         githubCredentials: AgentRouterGitHubCredentials?,
+        verifyOnly: Bool,
         using webView: WKWebView?
     ) async throws -> AccountCheckInResult {
         accountIDs.append(accountID)
+        verifications.append(verifyOnly)
         activeCalls += 1
         maximumActiveCalls = max(maximumActiveCalls, activeCalls)
         defer { activeCalls -= 1 }

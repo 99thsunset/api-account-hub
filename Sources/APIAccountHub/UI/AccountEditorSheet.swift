@@ -61,19 +61,20 @@ struct AccountEditorSheet: View {
 
     var body: some View {
         VStack(spacing: 0) {
+            HubSheetHeading(title: existingAccount == nil ? "添加账号" : "编辑账号", symbol: "person.crop.circle")
             Form {
                 Section("账号资料") {
                     TextField("账号名称（例如：个人、团队）", text: $name)
-                        .textFieldStyle(.roundedBorder)
+                        .textFieldStyle(HubTextFieldStyle())
 
                     TextField("登录账号、邮箱或手机号（选填）", text: $loginUsername)
-                        .textFieldStyle(.roundedBorder)
+                        .textFieldStyle(HubTextFieldStyle())
 
                     SecureField(
                         existingAccount == nil ? "登录密码（选填）" : "输入新密码，留空则保留当前密码",
                         text: $loginPassword
                     )
-                    .textFieldStyle(.roundedBorder)
+                    .textFieldStyle(HubTextFieldStyle())
 
                     if existingAccount != nil, hasSavedPassword {
                         Toggle("删除已保存的登录密码", isOn: $clearsLoginPassword)
@@ -101,14 +102,14 @@ struct AccountEditorSheet: View {
                             .tint(HubTheme.accent)
 
                         TextField("GitHub 用户名或邮箱", text: $gitHubUsername)
-                            .textFieldStyle(.roundedBorder)
+                            .textFieldStyle(HubTextFieldStyle())
                             .textContentType(.username)
 
                         SecureField(
                             hasSavedGitHubPassword ? "GitHub 密码（留空保留当前密码）" : "GitHub 密码（选填）",
                             text: $gitHubPassword
                         )
-                        .textFieldStyle(.roundedBorder)
+                        .textFieldStyle(HubTextFieldStyle())
                         .textContentType(.password)
 
                         if hasSavedGitHubPassword {
@@ -120,7 +121,7 @@ struct AccountEditorSheet: View {
                             hasSavedGitHubTOTPSecret ? "Google Authenticator 密钥（Base32，留空保留）" : "Google Authenticator 密钥（Base32，可选）",
                             text: $gitHubTOTPSecret
                         )
-                        .textFieldStyle(.roundedBorder)
+                        .textFieldStyle(HubTextFieldStyle())
 
                         if hasSavedGitHubTOTPSecret {
                             Toggle("删除已保存的二次验证密钥", isOn: $clearsGitHubTOTPSecret)
@@ -143,19 +144,14 @@ struct AccountEditorSheet: View {
                 }
             }
             .formStyle(.grouped)
+            .scrollContentBackground(.hidden)
 
             Divider()
 
-            HStack {
-                Spacer()
-                Button("取消", role: .cancel) { dismiss() }
-                    .keyboardShortcut(.cancelAction)
-                Button("保存账号", action: save)
-                    .keyboardShortcut(.defaultAction)
-                    .disabled(name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-            }
-            .padding(18)
+            HubEditorActions(title: "保存账号", canSave: !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, onSave: save)
         }
+        .background { HubBackdrop() }
+        .tint(HubTheme.accent)
         .frame(minWidth: 500, idealWidth: 580, maxWidth: 680, minHeight: 430)
         .onChange(of: name) { _, _ in errorMessage = nil }
         .onChange(of: loginUsername) { _, _ in errorMessage = nil }

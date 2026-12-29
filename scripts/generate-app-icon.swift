@@ -9,29 +9,40 @@ func roundedRect(_ rect: NSRect, radius: CGFloat) -> NSBezierPath {
 }
 
 func drawBackground() {
-    let bounds = NSRect(x: 0, y: 0, width: canvasSize, height: canvasSize)
+    // A transparent margin keeps the icon aligned with the Dock and Finder grid.
+    let bounds = NSRect(x: 100, y: 100, width: 824, height: 824)
+    let tile = roundedRect(bounds, radius: 192)
+    let shadow = NSShadow()
+    shadow.shadowColor = NSColor.black.withAlphaComponent(0.22)
+    shadow.shadowOffset = NSSize(width: 0, height: -15)
+    shadow.shadowBlurRadius = 30
+    NSGraphicsContext.saveGraphicsState()
+    shadow.set()
+    NSColor.orange.setFill()
+    tile.fill()
+    NSGraphicsContext.restoreGraphicsState()
     let gradient = NSGradient(colors: [
-        NSColor(calibratedRed: 0.10, green: 0.27, blue: 0.60, alpha: 1),
-        NSColor(calibratedRed: 0.17, green: 0.43, blue: 0.82, alpha: 1),
-        NSColor(calibratedRed: 0.31, green: 0.61, blue: 0.96, alpha: 1)
+        NSColor(srgbRed: 0.82, green: 0.23, blue: 0.01, alpha: 1),
+        NSColor(srgbRed: 1.00, green: 0.41, blue: 0.04, alpha: 1),
+        NSColor(srgbRed: 1.00, green: 0.69, blue: 0.14, alpha: 1)
     ])
-    gradient?.draw(in: bounds, angle: 42)
+    gradient?.draw(in: tile, angle: 70)
 }
 
 func drawGlassTile() {
-    let rect = NSRect(x: 82, y: 82, width: 860, height: 860)
-    let panel = roundedRect(rect, radius: 230)
+    let rect = NSRect(x: 110, y: 110, width: 804, height: 804)
+    let panel = roundedRect(rect, radius: 184)
 
     NSGradient(colors: [
-        NSColor.white.withAlphaComponent(0.22),
-        NSColor.white.withAlphaComponent(0.08)
+        NSColor.white.withAlphaComponent(0.02),
+        NSColor.white.withAlphaComponent(0.16)
     ])?.draw(in: panel, angle: 90)
 
     NSGraphicsContext.saveGraphicsState()
     panel.addClip()
 
-    NSColor.white.withAlphaComponent(0.11).setFill()
-    NSBezierPath(ovalIn: NSRect(x: 430, y: 620, width: 700, height: 480)).fill()
+    NSColor.white.withAlphaComponent(0.105).setFill()
+    NSBezierPath(ovalIn: NSRect(x: -170, y: 550, width: 1260, height: 710)).fill()
 
     NSGraphicsContext.restoreGraphicsState()
 
@@ -39,21 +50,21 @@ func drawGlassTile() {
     panel.lineWidth = 3
     panel.stroke()
 
-    let innerRim = roundedRect(rect.insetBy(dx: 12, dy: 12), radius: 220)
+    let innerRim = roundedRect(rect.insetBy(dx: 12, dy: 12), radius: 172)
     NSColor.white.withAlphaComponent(0.18).setStroke()
     innerRim.lineWidth = 1
     innerRim.stroke()
 }
 
 func drawWordmark() {
-    let font = NSFont(name: "AvenirNext-HeavyItalic", size: 300)
+    let font = NSFont(name: "AvenirNext-HeavyItalic", size: 324)
         ?? NSFontManager.shared.convert(
             NSFont.systemFont(ofSize: 286, weight: .heavy),
             toHaveTrait: .italicFontMask
         )
 
     let shadow = NSShadow()
-    shadow.shadowColor = NSColor(calibratedRed: 0.05, green: 0.17, blue: 0.40, alpha: 0.20)
+    shadow.shadowColor = NSColor(calibratedRed: 0.48, green: 0.12, blue: 0.01, alpha: 0.36)
     shadow.shadowBlurRadius = 12
     shadow.shadowOffset = NSSize(width: 0, height: -4)
 

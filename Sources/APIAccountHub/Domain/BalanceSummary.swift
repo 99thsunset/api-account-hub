@@ -15,7 +15,12 @@ enum BalanceSummary {
     private static let numericPattern = #"^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$"#
 
     static func totals(in accounts: [ProviderAccount]) -> [BalanceTotal] {
+        aggregate(in: accounts).totals
+    }
+
+    static func aggregate(in accounts: [ProviderAccount]) -> (totals: [BalanceTotal], accountCount: Int) {
         var totals: [String: (unit: String?, value: Decimal)] = [:]
+        var accountCount = 0
 
         for account in accounts {
             guard let rawValue = account.balance,
@@ -23,6 +28,7 @@ enum BalanceSummary {
                 continue
             }
 
+            accountCount += 1
             let unit = normalizedUnit(account.balanceUnit)
             let key = unit ?? ""
             if let total = totals[key] {
@@ -32,7 +38,7 @@ enum BalanceSummary {
             }
         }
 
-        return totals.values
+        let sortedTotals = totals.values
             .map { BalanceTotal(unit: $0.unit, value: $0.value) }
             .sorted { lhs, rhs in
                 switch (lhs.unit, rhs.unit) {
@@ -42,10 +48,14 @@ enum BalanceSummary {
                 case let (left?, right?): left < right
                 }
             }
+        return (sortedTotals, accountCount)
     }
 
     static func text(for accounts: [ProviderAccount]) -> String {
-        let totals = totals(in: accounts)
+        text(totals: totals(in: accounts))
+    }
+
+    static func text(totals: [BalanceTotal]) -> String {
         guard !totals.isEmpty else { return "暂无余额数据" }
         return totals.map { total in
             if let unit = total.unit {

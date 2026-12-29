@@ -4,9 +4,9 @@
 
 ## 使用
 
-解压 `APIAccountHub-1.2.4-windows-x64.zip` 到固定目录，然后运行 `APIAccountHub.exe`。请保留同一目录内的全部运行时文件，不能单独复制 EXE。便携版会在启动后及每 12 小时检查更新；发现新版本时会提示，可继续使用当前版本；更新时需退出应用、替换整个文件夹后重新启动。
+解压 `APIAccountHub-2.0.1-windows-x64.zip` 到固定目录，然后运行 `APIAccountHub.exe`。请保留同一目录内的全部运行时文件，不能单独复制 EXE。便携版会在启动后及每 12 小时检查更新；发现新版本时会提示，可继续使用当前版本；更新时需退出应用、替换整个文件夹后重新启动。
 
-从 [v1.2.4 统一 Release](https://github.com/99thsunset/api-account-hub/releases/tag/v1.2.4) 下载 Windows 安装包或便携 ZIP；同一 Release 包含 macOS arm64 应用和 Sparkle appcast。仍在运行 v0.1.x 的客户端可通过 [Windows v1.2.0 兼容更新](https://github.com/99thsunset/api-account-hub/releases/tag/windows-v1.2.0)自动升级。安装版会在启动时、每 12 小时及电脑唤醒后检查稳定版更新。
+从 [v2.0.1 统一 Release](https://github.com/99thsunset/api-account-hub/releases/tag/v2.0.1) 下载 Windows 安装包或便携 ZIP；同一 Release 包含 macOS arm64 应用和 Sparkle appcast。仍在运行 v0.1.x 的客户端可通过 [Windows v1.2.0 兼容更新](https://github.com/99thsunset/api-account-hub/releases/tag/windows-v1.2.0)自动升级。安装版会在启动时、每 12 小时及电脑唤醒后检查稳定版更新。
 
 v0.1.1 及更早版本未包含强制更新门禁，因此不能通过服务端远程锁定这些旧客户端；首次升级到 v0.1.2 仍须在旧版更新提示中完成安装。已发布的旧版更新器保留其原有更新行为；v1.2.3 及之后的 Windows 新版本提供可选更新。便携版始终需要用户手动下载 ZIP 并替换整个应用目录。
 
@@ -20,7 +20,7 @@ Windows 安装包目前未进行 Authenticode 代码签名。自动更新通过 
 
 也可在工作台上方打开“公益站目录”，刷新目录、复制隐藏的邀请入口或 API 地址，或一键创建中转站。目录由仓库根目录的公开 `community-sites.json` 维护；提交 JSON 文件后客户端会在启动时或手动刷新时读取，无需为目录变更发版。离线时使用本地缓存或内置目录。
 
-中转站顶部蓝色区域集中显示 API 地址、官网、复制与账号登录入口。余额及合计四舍五入显示整数，原始余额、汇总计算和导出保留完整精度。
+工作台以紧凑的两行卡片展示站点与账号统计，卡片底部不显示 API 和官网链接；地址、复制与账号登录入口集中在站点详情。界面采用浅色画布、白色卡片与橙色强调，支持深色模式和窄窗两列或单列布局。余额及合计四舍五入显示整数，原始余额、汇总计算和导出保留完整精度。
 
 ## macOS 与 Windows 迁移
 
@@ -35,8 +35,7 @@ node scripts/verify-backup-interop.cjs
 ## 功能与边界
 
 - 多站点、多账号、多 Key；在线公益站目录及一键创建中转站；工作台统计、账号余额和站点模型目录。
-- 单账号签到播放 6 秒三维交接动画，附文案“一代人有一代人的领鸡蛋方式”，完成即停止；支持减少动态效果。
-- 批量签到只播放一个循环的队列动画，下方按顺序显示账号签到记录和当前进度；完成或停止后释放动画。
+- 签到采用应用内轻量动画与签到文案，不再依赖随包视频。批量签到时在下方按顺序显示账号签到记录和当前进度；支持减少动态效果。
 - 工作台启动时拉取站点公告，运行期间每 30 分钟刷新，复用网页登录会话。失败时保留上次内容，可手动刷新。
 - OpenMinds 领取网络限制提示及 Windows VPN 设置入口；第三方 VPN 需在对应客户端关闭。
 - 每账号独立、持久的浏览器 Cookie 与存储。官网密码只在登记官网同源的可见登录表单中填写；自动提交默认关闭，吾爱破解-aiAPI 和贾维斯公益站可按账号启用。应用不会自动同意服务协议或绕过人机验证。浏览器不具备 Node.js 或应用 IPC 权限。
@@ -75,7 +74,7 @@ npm run build:win
 
 `npm run smoke` 使用临时资料和本机合成门户，验证主窗口 IPC、账号 Cookie 隔离、登录填写、同步、单次签到、批量余额探测、工作台单行统计、公益站卡片密度及宽窄窗口布局；不会读取已有 macOS 或 Windows 账号资料。Windows 上还使用真实 DPAPI 本地存储，macOS 上使用测试凭据适配器以避免访问系统钥匙串。
 
-`build:win` 输出 `dist/APIAccountHub-1.2.4-windows-x64.zip`，可以从 macOS 交叉构建。macOS 上可用 `node scripts/verify-package.cjs --portable-only` 校验便携包；Windows 上还可生成带更新元数据的 NSIS 安装包：
+`build:win` 输出 `dist/APIAccountHub-2.0.1-windows-x64.zip`，可以从 macOS 交叉构建。macOS 上可用 `node scripts/verify-package.cjs --portable-only` 校验便携包；Windows 上还可生成带更新元数据的 NSIS 安装包：
 
 ```powershell
 npm run build:installer
@@ -83,6 +82,6 @@ npm run build:installer
 
 推送 `vMAJOR.MINOR.PATCH` 或 `vMAJOR.MINOR.PATCH-preview.N` 标签会触发 `.github/workflows/release.yml`。Windows 与 macOS 分别完成语法、行为和桌面构建检查后，工作流把两个平台的包、`latest.yml`、差分 blockmap、SHA-256 校验文件及 macOS Sparkle appcast 一起上传到同一个 Release。当前 Windows v0.1.x 的旧更新器只识别 `windows-v` 标签，所以 v1.2.0 另提供一个仅供首次升级的兼容 Release；v1.2.0 及更新版本的客户端直接识别共用 `v` 标签。
 
-资源准备脚本会从 `Sources/APIAccountHub/Resources` 复制共享脚本、单次与批量签到动画、封面及素材说明，并核对字节一致性。修改共享脚本或媒体后，重新执行 `npm start` 或构建即可更新副本。
+资源准备脚本会从 `Sources/APIAccountHub/Resources` 复制共享签到与公告脚本，并核对字节一致性。修改共享脚本后，重新执行 `npm start` 或构建即可更新副本。批量签到动画由应用内代码生成，不再随包附带视频。
 
 Windows 自动构建流程会验证系统凭据加密、桌面交互和安装包生成。实际用户会话中的登录启动、安装与卸载过程，以及真实中转站 OAuth / 签到仍需相应环境验证。macOS 上的桌面测试与 Windows 交叉打包不能替代这些验证。

@@ -707,6 +707,8 @@ final class AccountStore: ObservableObject {
             return AccountCheckInResult(status: .alreadyCompleted)
         }
         let settings = try (account.checkInSettings ?? AccountCheckInSettings()).validated()
+        let attemptedAt = Date.now
+        let verifyOnly = account.checkInRecord?.requiresStatusCheck(now: attemptedAt) == true
         let websiteHost = URL(string: websiteURL)?.host?.lowercased()
         let supportsAgentRouterGitHubLogin = websiteHost == "agentrouter.org"
             || websiteHost?.hasSuffix(".agentrouter.org") == true
@@ -714,7 +716,7 @@ final class AccountStore: ObservableObject {
             || websiteHost?.hasSuffix(".ps.air-outer.com") == true
         let hasEnabledGitHubCredentials = account.agentRouterGitHubSettings?.isEnabled == true
         let githubCredentials: AgentRouterGitHubCredentials?
-        if supportsAgentRouterGitHubLogin {
+        if supportsAgentRouterGitHubLogin && !verifyOnly {
             let password: String?
             let totpSecret: String?
             if hasEnabledGitHubCredentials {
@@ -733,7 +735,6 @@ final class AccountStore: ObservableObject {
         } else {
             githubCredentials = nil
         }
-        let attemptedAt = Date.now
         // Persist the attempt before any write, so a crash cannot silently replay today's action.
         try saveCheckInRecord(
             AccountCheckInRecord(attemptedAt: attemptedAt, completedAt: account.checkInRecord?.completedAt, status: .uncertain),
@@ -748,6 +749,7 @@ final class AccountStore: ObservableObject {
                 accountID: accountID,
                 settings: settings,
                 githubCredentials: githubCredentials,
+                verifyOnly: verifyOnly,
                 using: webView
             )
         }
@@ -765,7 +767,7 @@ final class AccountStore: ObservableObject {
             guard !task.isCancelled else { throw CancellationError() }
         } catch {
             // Preserve the uncertain record when cancellation could follow a submitted action.
-            let status: AccountCheckInStatus = error is CancellationError ? .uncertain : .failed
+            let status: AccountCheckInStatus = verifyOnly || error is CancellationError ? .uncertain : .failed
             if dataGeneration == checkInGeneration {
                 try saveCheckInRecord(
                     AccountCheckInRecord(attemptedAt: attemptedAt, completedAt: account.checkInRecord?.completedAt, status: status),
@@ -784,7 +786,7 @@ final class AccountStore: ObservableObject {
             AccountCheckInRecord(
                 attemptedAt: attemptedAt,
                 completedAt: result.status.isSuccessful ? .now : currentAccount.checkInRecord?.completedAt,
-                status: result.status
+                status: result.status, issue: result.issue
             ), providerID: providerID, accountID: accountID,
             balance: result.status.isSuccessful ? result.balance : nil
         )
@@ -892,6 +894,7 @@ final class AccountStore: ObservableObject {
                 do {
                     let result = try await checkIn(providerID: item.providerID, accountID: item.accountID)
                     guard batchCheckInProgress?.id == progress.id else { return }
+                    batchCheckInProgress?.items[index].issue = result.issue
                     batchCheckInProgress?.items[index].state = .completed(result.status)
                 } catch is CancellationError {
                     guard batchCheckInProgress?.id == progress.id else { return }
