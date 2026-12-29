@@ -301,7 +301,7 @@ module.exports = async function desktopSmoke({ mainWindow, browsers, store, acti
     await evaluate(`document.querySelector('[data-action=batchCheckIn]').click();document.querySelectorAll('[name=batchAccount]').forEach(v=>{v.checked=['${secondAccount.id}','${thirdAccount.id}'].includes(v.value)});document.querySelector('#editorForm').requestSubmit()`);
     await settle();
     assert.equal(await evaluate("!document.querySelector('#batchProgressHero').hidden"), true);
-    assert.equal(await evaluate("document.querySelector('#batchProgressTitle').innerText === '正在签到 1 / 2'"), true);
+    assert.equal(await evaluate("document.querySelector('#batchProgressTitle').textContent"), '正在签到 1 / 2');
     assert.equal(await evaluate("document.querySelectorAll('#batchAnimation video, #batchAnimation img').length"), 0);
     assert.equal(await evaluate("document.querySelectorAll('#batchAnimation .checkin-slogan span').length > 0"), true);
     await capture('batch-checkin-progress.png');
