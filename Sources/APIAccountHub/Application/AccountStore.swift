@@ -694,7 +694,9 @@ final class AccountStore: ObservableObject {
     }
 
     @discardableResult
-    func checkIn(providerID: UUID, accountID: UUID, using webView: WKWebView? = nil) async throws -> AccountCheckInResult {
+    func checkIn(
+        providerID: UUID, accountID: UUID, retryUnconfirmed: Bool = false, using webView: WKWebView? = nil
+    ) async throws -> AccountCheckInResult {
         try ensureWritable()
         let checkInGeneration = dataGeneration
         guard !checkingInAccountIDs.contains(accountID),
@@ -708,12 +710,9 @@ final class AccountStore: ObservableObject {
         }
         let settings = try (account.checkInSettings ?? AccountCheckInSettings()).validated()
         let attemptedAt = Date.now
+        let supportsAgentRouterGitHubLogin = provider.supportsAgentRouterCheckIn
         let verifyOnly = account.checkInRecord?.requiresStatusCheck(now: attemptedAt) == true
-        let websiteHost = URL(string: websiteURL)?.host?.lowercased()
-        let supportsAgentRouterGitHubLogin = websiteHost == "agentrouter.org"
-            || websiteHost?.hasSuffix(".agentrouter.org") == true
-            || websiteHost == "ps.air-outer.com"
-            || websiteHost?.hasSuffix(".ps.air-outer.com") == true
+            && !(retryUnconfirmed && supportsAgentRouterGitHubLogin)
         let hasEnabledGitHubCredentials = account.agentRouterGitHubSettings?.isEnabled == true
         let githubCredentials: AgentRouterGitHubCredentials?
         if supportsAgentRouterGitHubLogin && !verifyOnly {
@@ -847,7 +846,7 @@ final class AccountStore: ObservableObject {
         }
     }
 
-    func startBatchCheckIn(accountIDs: Set<UUID>) throws {
+    func startBatchCheckIn(accountIDs: Set<UUID>, retryUnconfirmedAccountIDs: Set<UUID> = []) throws {
         try ensureWritable()
         guard batchCheckInTask == nil else { throw AccountCheckInError.batchAlreadyRunning }
         let items = providers.flatMap { provider in
@@ -892,7 +891,10 @@ final class AccountStore: ObservableObject {
                 }
                 batchCheckInProgress?.items[index].state = .running
                 do {
-                    let result = try await checkIn(providerID: item.providerID, accountID: item.accountID)
+                    let result = try await checkIn(
+                        providerID: item.providerID, accountID: item.accountID,
+                        retryUnconfirmed: retryUnconfirmedAccountIDs.contains(item.accountID)
+                    )
                     guard batchCheckInProgress?.id == progress.id else { return }
                     batchCheckInProgress?.items[index].issue = result.issue
                     batchCheckInProgress?.items[index].state = .completed(result.status)

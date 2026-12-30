@@ -88,7 +88,7 @@ function installAgentRouterGitHubLogin(expectedOrigin) {
         const passwordField = [...document.querySelectorAll('input[name="password"], #password')]
             .find(visible);
         if (loginField || passwordField) {
-            const form = passwordField.closest('form');
+            const form = passwordField?.closest('form') || loginField?.closest('form');
             if (!form) return 'needsVerification';
             if (form.dataset.agentRouterSubmitted === 'true') {
                 return /incorrect username or password|invalid username or password|incorrect password/i.test(pageText)
@@ -122,6 +122,8 @@ function installAgentRouterGitHubLogin(expectedOrigin) {
         if (location.origin !== expectedOrigin) return 'waiting';
         try {
             const user = JSON.parse(localStorage.getItem('user') || 'null');
+            const confirmed = window.__iApiCheckIn?.agentRouterStatus?.();
+            if (confirmed === 'alreadyCompleted') return user?.checked_in === true ? 'succeeded' : 'alreadyCompleted';
             if (user && typeof user.checked_in === 'boolean') {
                 return user.checked_in ? 'succeeded' : 'creditNotClaimed';
             }

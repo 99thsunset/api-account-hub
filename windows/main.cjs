@@ -11,7 +11,7 @@ const { SiteAnnouncements } = require('./lib/announcements.cjs');
 const d = require('./lib/domain.cjs');
 const backup = require('./lib/backup.cjs');
 const { probe } = require('./lib/probe.cjs');
-const { PortalBrowsers } = require('./lib/browser.cjs');
+const { PortalBrowsers, isAgentRouter } = require('./lib/browser.cjs');
 const { RELEASE_PAGE, WindowsUpdater, isNsisInstalled, isUpdateActionAllowed } = require('./lib/windows-updater.cjs');
 
 app.setName('APIAccountHubWindows');
@@ -151,7 +151,8 @@ async function runCheckIn(input) {
   if (account.keys.some((k) => operations.has(k.id))) throw new Error('此账号有 Key 正在测试，请等待完成。');
   return operation(account.id, '正在签到', async () => {
     const attemptedAt = d.now();
-    const verifyOnly = d.requiresStatusCheck(account.checkInRecord, d.toDate(attemptedAt));
+    const verifyOnly = d.requiresStatusCheck(account.checkInRecord, d.toDate(attemptedAt))
+      && !(input.retryUnconfirmed === true && isAgentRouter(new URL(provider.websiteURL).origin));
     store.transaction((next) => {
       const current = store.find(input.providerID, account.id, null, next).account;
       current.checkInRecord = { completedAt: current.checkInRecord?.completedAt, attemptedAt, status: 'uncertain' };

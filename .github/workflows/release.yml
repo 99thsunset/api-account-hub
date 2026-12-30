@@ -39,7 +39,7 @@ jobs:
             printf 'Tag must use vMAJOR.MINOR.PATCH, received %s\n' "$APP_VERSION" >&2
             exit 1
           fi
-          APP_VERSION="$version" APP_BUILD="$((APP_BUILD + 1))" sh scripts/build-app.sh
+          APP_VERSION="$version" APP_BUILD="$((APP_BUILD + APP_BUILD_OFFSET))" sh scripts/build-app.sh
 
       - name: Package macOS app and prepare Sparkle tools
         env:
@@ -54,7 +54,7 @@ jobs:
             printf 'Tag must use vMAJOR.MINOR.PATCH, received %s\n' "$APP_VERSION" >&2
             exit 1
           fi
-          build="$((APP_BUILD + 1))"
+          build="$((APP_BUILD + APP_BUILD_OFFSET))"
           archive_name="APIAccountHub-${version}-arm64.zip"
           release_directory="$RUNNER_TEMP/release"
           sparkle_archive="$RUNNER_TEMP/Sparkle-2.10.1.tar.xz"
@@ -113,6 +113,8 @@ jobs:
           if-no-files-found: error
           retention-days: 1
     env:
+      # Build 24 was already used by the local AgentRouter hotfix.
+      APP_BUILD_OFFSET: 2
       SPARKLE_EDDSA_PRIVATE_KEY: ${{ secrets.SPARKLE_EDDSA_PRIVATE_KEY }}
 
   build-windows:

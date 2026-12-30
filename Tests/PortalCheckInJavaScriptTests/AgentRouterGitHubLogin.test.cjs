@@ -8,6 +8,19 @@ const source = fs.readFileSync(
     path.join(__dirname, '../../Sources/APIAccountHub/Resources/AgentRouterGitHubLogin.js'),
     'utf8'
 );
+const nativeSource = fs.readFileSync(
+    path.join(__dirname, '../../Sources/APIAccountHub/Infrastructure/PortalCheckInService.swift'), 'utf8'
+);
+
+test('macOS receives plain GitHub handler statuses across the JavaScript bridge', () => {
+    const expression = nativeSource.match(/let source = "(return [^"\n]*__iApiAgentRouterGitHub\.handleGitHubPage[^"\n]*)"/);
+    assert.ok(expression, 'the native GitHub handler bridge must be present');
+    const invoke = vm.compileFunction(expression[1], ['window', 'username', 'password', 'totpCode']);
+    for (const status of ['submitted', 'waiting', 'needsCredentials', 'needsVerification', 'loginFailed', 'wrongOrigin']) {
+        const window = { __iApiAgentRouterGitHub: { handleGitHubPage: () => status } };
+        assert.equal(invoke(window, '', '', ''), status);
+    }
+});
 
 function install(origin, elements = {}, overrides = {}) {
     const values = new Map([['user', '{"id":1}']]);
@@ -104,6 +117,26 @@ test('GitHub verification is left for the user when no TOTP code is supplied', (
     });
 
     assert.equal(api.handleGitHubPage('', '', ''), 'needsVerification');
+});
+
+test('a partially rendered GitHub login form asks for credentials without throwing', () => {
+    const form = { dataset: {} };
+    const { api } = install('https://github.com', {
+        'input[name="login"], #login_field': [visibleElement({ closest: () => form })]
+    });
+    assert.equal(api.handleGitHubPage('', '', ''), 'needsCredentials');
+});
+
+test('a dated login receipt still confirms credit after the portal replaces cached user data', () => {
+    const { api, values } = install('https://agentrouter.org');
+    values.set('user', JSON.stringify({ id: 1 }));
+    const portal = { agentRouterStatus: () => 'alreadyCompleted' };
+    const context = { window: { __iApiCheckIn: portal }, localStorage: { getItem: () => values.get('user') },
+        location: { origin: 'https://agentrouter.org' }, getComputedStyle: () => ({}), document: {} };
+    vm.runInNewContext(source, context);
+    context.installAgentRouterGitHubLogin('https://agentrouter.org');
+    assert.equal(context.window.__iApiAgentRouterGitHub.callbackStatus(), 'alreadyCompleted');
+    assert.equal(api.callbackStatus(), 'waiting');
 });
 
 test('GitHub OAuth consent is submitted only on its explicit authorize page', () => {

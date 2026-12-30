@@ -9,16 +9,42 @@ const { EventEmitter } = require('node:events');
 
 const browserPath = path.join(__dirname, '..', 'lib', 'browser.cjs');
 const load = createRequire(browserPath);
-function loadBrowsers(electron = {}) {
+function loadBrowsers(electron = {}, exported = 'PortalBrowsers') {
   const moduleContext = { exports: {} };
   vm.runInNewContext(require('node:fs').readFileSync(browserPath, 'utf8'), {
     require: (name) => name === 'electron' ? electron : load(name),
     module: moduleContext, __dirname: path.dirname(browserPath), clearTimeout, URL,
     setTimeout: (fn, ms) => setTimeout(fn, ms < 2000 ? 0 : ms)
   }, { filename: browserPath });
-  return moduleContext.exports.PortalBrowsers;
+  return moduleContext.exports[exported];
 }
 const PortalBrowsers = loadBrowsers();
+
+test('仅明确请求重试的 AgentRouter 待确认账号可重新登录，已成功账号始终跳过', async () => {
+  const source = require('node:fs').readFileSync(path.join(__dirname, '..', 'main.cjs'), 'utf8');
+  const start = source.indexOf('async function runCheckIn(input)');
+  const end = source.indexOf('async function automaticCheckIns()', start);
+  assert.ok(start >= 0 && end > start);
+  const d = load('./domain.cjs');
+  for (const websiteURL of ['https://agentrouter.org', 'https://portal.ps.air-outer.com',
+    'https://other.example', 'https://agentrouter.org.other.example']) {
+    const provider = { websiteURL };
+    const account = { id: 'account-1', keys: [], checkInRecord: { status: 'uncertain', attemptedAt: d.now() } };
+    const verifications = [];
+    const run = vm.runInNewContext(`(${source.slice(start, end).trim()})`, {
+      URL, d, isAgentRouter: loadBrowsers({}, 'isAgentRouter'), operations: new Map(),
+      operation: async (_id, _label, callback) => callback(),
+      store: { find: () => ({ provider, account }), transaction: (callback) => callback({}) },
+      browsers: { checkIn: async (_provider, _account, verifyOnly) => { verifications.push(verifyOnly); return { status: 'uncertain' }; } }
+    });
+    await run({ providerID: 'provider-1', accountID: account.id });
+    await run({ providerID: 'provider-1', accountID: account.id, retryUnconfirmed: true });
+    assert.deepEqual(verifications, [true, websiteURL.includes('other.example')]);
+    account.checkInRecord.completedAt = d.now();
+    assert.equal((await run({ providerID: 'provider-1', accountID: account.id, retryUnconfirmed: true })).status, 'alreadyCompleted');
+    assert.equal(verifications.length, 2);
+  }
+});
 
 test('公告在创建浏览器前拒绝 HTTP 与 URL 凭据', async () => {
   for (const websiteURL of ['http://example.test', 'https://name:password@example.test']) {

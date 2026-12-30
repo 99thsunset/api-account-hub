@@ -8,7 +8,7 @@ executable_directory="$contents_directory/MacOS"
 resource_directory="$contents_directory/Resources"
 framework_directory="$contents_directory/Frameworks"
 iconset_directory="$project_root/.build/APIAccountHub.iconset"
-app_version=${APP_VERSION:-2.0.2}
+app_version=${APP_VERSION:-2.0.3}
 app_build=${APP_BUILD:-20}
 
 cd "$project_root"

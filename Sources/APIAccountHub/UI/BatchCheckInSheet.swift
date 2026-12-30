@@ -8,6 +8,7 @@ struct BatchCheckInSheet: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var selectedAccountIDs = Set<UUID>()
+    @State private var retriesUnconfirmedAgentRouter = true
     @State private var search = ""
     @State private var showsResults = false
     @State private var errorMessage: String?
@@ -68,6 +69,13 @@ struct BatchCheckInSheet: View {
                 && !store.checkingInAccountIDs.contains($0.id)
                 && !store.probingBalanceAccountIDs.contains($0.id)
         }.map(\.id))
+    }
+
+    private var selectedAgentRouterRetryIDs: Set<UUID> {
+        let pending = scopedProviders.filter(\.supportsAgentRouterCheckIn).flatMap(\.accounts).filter {
+            $0.checkInRecord?.requiresStatusCheck() == true
+        }
+        return Set(pending.map(\.id)).intersection(selectedAccountIDs).intersection(eligibleAccountIDs)
     }
 
     private var selectionContent: some View {
@@ -154,6 +162,10 @@ struct BatchCheckInSheet: View {
         if store.checkingInAccountIDs.contains(account.id) { return "正在签到" }
         if store.probingBalanceAccountIDs.contains(account.id) { return "正在探测余额" }
         if provider.websiteURL == nil { return "请补充官网地址" }
+        if account.checkInRecord?.requiresStatusCheck() == true {
+            return provider.supportsAgentRouterCheckIn && retriesUnconfirmedAgentRouter
+                ? "待确认 · 重新登录" : "待确认 · 仅核验"
+        }
         return "待签到"
     }
 
@@ -238,6 +250,21 @@ struct BatchCheckInSheet: View {
     }
 
     private var footer: some View {
+        let retryIDs = selectedAgentRouterRetryIDs
+        let shouldRetry = retriesUnconfirmedAgentRouter && !retryIDs.isEmpty
+        return VStack(alignment: .leading, spacing: HubTheme.Layout.controlSpacing) {
+            if !showsResults, store.batchCheckInProgress?.isRunning != true, !retryIDs.isEmpty {
+                Toggle("为 \(retryIDs.count) 个待确认的 AgentRouter 账号重新登录领取", isOn: $retriesUnconfirmedAgentRouter)
+                    .toggleStyle(.checkbox)
+                Text("会先退出这些账号的官网会话，再重新登录。取消勾选可只核验结果。")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+            footerActions(retryIDs: shouldRetry ? retryIDs : [])
+        }
+    }
+
+    private func footerActions(retryIDs: Set<UUID>) -> some View {
         HStack(spacing: 12) {
             if let progress = store.batchCheckInProgress, showsResults || progress.isRunning {
                 if progress.isRunning {
@@ -246,6 +273,7 @@ struct BatchCheckInSheet: View {
                 } else {
                     Button("重新选择账号") {
                         selectedAccountIDs = defaultSelection
+                        retriesUnconfirmedAgentRouter = true
                         search = ""
                         showsResults = false
                         errorMessage = nil
@@ -258,9 +286,11 @@ struct BatchCheckInSheet: View {
                 Button("取消") { dismiss() }
                     .keyboardShortcut(.cancelAction)
                 Spacer()
-                Button("签到所选账号（\(selectedAccountIDs.count)）") {
+                Button(retryIDs.isEmpty ? "签到所选账号（\(selectedAccountIDs.count)）" : "签到并重登（\(selectedAccountIDs.count)）") {
                     do {
-                        try store.startBatchCheckIn(accountIDs: selectedAccountIDs.intersection(eligibleAccountIDs))
+                        try store.startBatchCheckIn(
+                            accountIDs: selectedAccountIDs.intersection(eligibleAccountIDs), retryUnconfirmedAccountIDs: retryIDs
+                        )
                         showsResults = true
                         errorMessage = nil
                     } catch {

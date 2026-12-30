@@ -159,6 +159,13 @@ struct AccountCheckInRecord: Codable, Equatable, Sendable {
     }
 }
 
+extension RelayProvider {
+    var supportsAgentRouterCheckIn: Bool {
+        guard let websiteURL, let host = URL(string: websiteURL)?.host?.lowercased() else { return false }
+        return ["agentrouter.org", "ps.air-outer.com"].contains { host == $0 || host.hasSuffix(".\($0)") }
+    }
+}
+
 struct AccountCheckInResult: Sendable {
     var status: AccountCheckInStatus
     var balance: SyncedBalance?

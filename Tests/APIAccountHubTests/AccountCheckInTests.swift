@@ -135,6 +135,28 @@ final class AccountCheckInTests: XCTestCase {
     }
 
     @MainActor
+    func testOnlyExplicitAgentRouterRetryCanRestartAnUnconfirmedLogin() async throws {
+        for websiteURL in [
+            "https://agentrouter.org", "https://portal.ps.air-outer.com", "https://other.example",
+            "https://agentrouter.org.other.example"
+        ] {
+            let service = TestCheckInService(status: .uncertain)
+            let store = AccountStore(metadataStore: CheckInMetadataStore(), secretVault: CheckInSecretVault(), checkInService: service)
+            let providerID = try store.addProvider(name: "站点", baseURL: websiteURL + "/v1", websiteURL: websiteURL)
+            let accountID = try store.addAccount(providerID: providerID, name: "账号", loginUsername: nil, loginPassword: nil)
+            try await store.checkIn(providerID: providerID, accountID: accountID)
+            try await store.checkIn(providerID: providerID, accountID: accountID)
+            service.status = .succeeded
+            try await store.checkIn(providerID: providerID, accountID: accountID, retryUnconfirmed: true)
+            let supported = websiteURL == "https://agentrouter.org" || websiteURL == "https://portal.ps.air-outer.com"
+            XCTAssertEqual(service.verifications, [false, true, !supported])
+            let duplicate = try await store.checkIn(providerID: providerID, accountID: accountID, retryUnconfirmed: true)
+            XCTAssertEqual(duplicate.status, .alreadyCompleted)
+            XCTAssertEqual(service.calls, 3)
+        }
+    }
+
+    @MainActor
     func testSuccessfulCheckInPersistsBalanceAndSkipsDuplicate() async throws {
         let service = TestCheckInService(status: .succeeded)
         service.balance = SyncedBalance(value: "18.5", unit: "USD")

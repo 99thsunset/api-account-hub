@@ -10,7 +10,10 @@ const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 module.exports = async function desktopSmoke({ mainWindow, browsers, store, action }) {
   const directory = path.join(os.tmpdir(), `api-account-hub-windows-smoke-${process.pid}`);
   fs.mkdirSync(directory, { recursive: true });
-  const evaluate = (source) => mainWindow.webContents.executeJavaScript(source, true);
+  const evaluate = async (source) => {
+    try { return await mainWindow.webContents.executeJavaScript(source, true); }
+    catch (error) { throw new Error("Renderer check failed (" + source.slice(0, 220) + "): " + error.message); }
+  };
   const bridge = (name, input = {}) => evaluate(`window.hub.invoke(${JSON.stringify(name)},${JSON.stringify(input)})`);
   const enterSearch = (selector, text) => evaluate(`(() => {
     const input = document.querySelector(${JSON.stringify(selector)});
@@ -423,10 +426,60 @@ module.exports = async function desktopSmoke({ mainWindow, browsers, store, acti
       assert.equal(browsers.windows.has(accountID), false);
       assert.equal(store.find(providerID, accountID).account.checkInRecord.issue, undefined);
     }
+    // Drive the actual batch button and IPC with synthetic accounts; never contact the live provider.
+    await bridge('saveProvider', { name: 'AgentRouter 批量回归', websiteURL: 'https://agentrouter.org', baseURL: 'https://agentrouter.org/v1' });
+    const retryProvider = store.data.providers.at(-1);
+    const retryAccounts = [];
+    for (const name of ['待确认甲', '待确认乙', '今日已完成']) {
+      await bridge('saveAccount', { providerID: retryProvider.id, name });
+      retryAccounts.push(store.data.providers.at(-1).accounts.at(-1));
+    }
+    store.transaction((next) => {
+      const accounts = next.providers.find((provider) => provider.id === retryProvider.id).accounts;
+      const time = (Date.now() - 978307200000) / 1000;
+      for (const [index, account] of accounts.entries()) account.checkInRecord = {
+        attemptedAt: time, status: index === 2 ? 'succeeded' : 'uncertain', ...(index === 2 ? { completedAt: time } : {})
+      };
+    });
+    mainWindow.webContents.send('hub:state', await bridge('getState'));
+    await evaluate("document.querySelector('[data-action=dashboard]').click()");
+    await settle();
+    await evaluate(`document.querySelector('[data-action="provider"][data-provider="${retryProvider.id}"]').click()`);
+    await settle();
+    await evaluate("document.querySelector('[data-action=batchCheckIn]').click()");
+    assert.equal(await evaluate("document.querySelector('#batchAgentRouterRetry').checked"), true);
+    assert.equal(await evaluate("document.querySelector('#batchAgentRouterRetryLabel').textContent.includes('2 个')"), true);
+    assert.equal(await evaluate("document.querySelector('#dialogSubmit').textContent"), '签到并重登');
+    assert.equal(await evaluate(`document.querySelector('[name="batchAccount"][value="${retryAccounts[2].id}"]').disabled`), true);
+    await capture('batch-agentrouter-relogin.png');
+    const batchChecks = [];
+    const originalCheckIn = browsers.checkIn;
+    browsers.checkIn = async (providerID, accountID, verifyOnly) => {
+      assert.equal(providerID, retryProvider.id);
+      batchChecks.push({ accountID, verifyOnly });
+      return { status: 'uncertain' };
+    };
+    try {
+      await evaluate("document.querySelector('#editorForm').requestSubmit()");
+      for (let count = 0; count < 100 && batchChecks.length < 2; count++) await delay(50);
+      await settle();
+      assert.deepEqual(batchChecks, retryAccounts.slice(0, 2).map((account) => ({ accountID: account.id, verifyOnly: false })));
+      assert.equal(await evaluate("document.querySelector('#dialogSubmit').textContent"), '已完成');
+      await evaluate("document.querySelector('#editor').close()");
+      await settle();
+      await evaluate("document.querySelector('[data-action=batchCheckIn]').click()");
+      await evaluate("document.querySelector('#batchAgentRouterRetry').click()");
+      assert.equal(await evaluate("document.querySelector('#dialogSubmit').textContent"), '开始签到');
+      await evaluate("document.querySelector('#editorForm').requestSubmit()");
+      for (let count = 0; count < 100 && batchChecks.length < 4; count++) await delay(50);
+      await settle();
+      assert.deepEqual(batchChecks.slice(2), retryAccounts.slice(0, 2).map((account) => ({ accountID: account.id, verifyOnly: true })));
+      await evaluate("document.querySelector('#editor').close()");
+    } finally { browsers.checkIn = originalCheckIn; }
     console.log('SMOKE_RESULT', JSON.stringify({ ipcCRUD: true, rendererIsolation: true, portalIsolation: true, accountCookieIsolation: true,
       originAutofillManualSubmit: true, authenticatedPortalSync: true, readOnlyBalanceProbe: true,
       singleCheckInSubmission: true, checkInText: true, announcementHistory: true, keyForm: true, balanceProbeSettings: true,
-      boundedLoadRetry: true, checkInWindowCleanup: true, readOnlyCheckInRecovery: true,
+      boundedLoadRetry: true, checkInWindowCleanup: true, readOnlyCheckInRecovery: true, explicitAgentRouterBatchRelogin: true,
       compactLayout: true, emptyBatchRecoverable: true, batchSequentialProgress: true, communitySiteDirectory: true, quickProviderCreation: true,
       runtime: process.platform, screenshotDirectory: directory }));
   } finally { server.closeAllConnections(); await new Promise((resolve) => server.close(resolve)); }

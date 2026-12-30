@@ -357,6 +357,7 @@ struct ProviderDetailView: View {
                             account: account,
                             store: store,
                             copiedItem: copiedItem,
+                            isAgentRouterProvider: isAgentRouterProvider,
                             onAddKey: { editorRoute = .key(accountID: account.id, key: nil) },
                             onLogin: { editorRoute = .login(account) },
                             onCheckInSettings: { editorRoute = .checkInSettings(account) },
@@ -480,6 +481,7 @@ private struct ProviderAccountCard: View {
     let account: ProviderAccount
     @ObservedObject var store: AccountStore
     let copiedItem: String?
+    let isAgentRouterProvider: Bool
     let onAddKey: () -> Void
     let onLogin: () -> Void
     let onCheckInSettings: () -> Void
@@ -496,6 +498,7 @@ private struct ProviderAccountCard: View {
     @State private var keySearchText = ""
     @State private var keyFilter = APIKeyFilter.all
     @State private var selectedKeyIDs = Set<UUID>()
+    @State private var showsCheckInRetry = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -517,6 +520,14 @@ private struct ProviderAccountCard: View {
             Button("好", role: .cancel) { errorMessage = nil }
         } message: {
             Text(errorMessage ?? "请重试。")
+        }
+        .confirmationDialog(
+            "重新登录领取额度？", isPresented: $showsCheckInRetry, titleVisibility: .visible
+        ) {
+            Button("重新登录领取额度") { checkIn(retryUnconfirmed: true) }
+            Button("取消", role: .cancel) {}
+        } message: {
+            Text("将退出此账号的 AgentRouter 会话并重新进行 GitHub 登录，由官网判断是否发放今日额度。请先确认此前的待确认操作未到账；普通签到仍只核验结果。")
         }
         .onChange(of: keySearchText) { _, _ in selectedKeyIDs.removeAll() }
         .onChange(of: keyFilter) { _, _ in selectedKeyIDs.removeAll() }
@@ -611,7 +622,7 @@ private struct ProviderAccountCard: View {
     }
 
     private var checkInButton: some View {
-        Button(action: checkIn) {
+        Button { checkIn() } label: {
             Label("签到", systemImage: "calendar.badge.checkmark")
                 .modifier(HubTheme.scaledFont(size: 12, weight: .semibold))
         }
@@ -837,6 +848,11 @@ private struct ProviderAccountCard: View {
             Button("探测余额", systemImage: "arrow.clockwise", action: probeBalance)
                 .disabled(isProbingBalance || isCheckingIn || provider.websiteURL == nil)
             Button("签到设置", systemImage: "gearshape", action: onCheckInSettings)
+            if isAgentRouterProvider, account.checkInRecord?.requiresStatusCheck() == true,
+               account.checkInRecord?.completedToday() != true {
+                Button("重新登录领取额度…", systemImage: "arrow.clockwise.circle") { showsCheckInRetry = true }
+                    .disabled(isCheckingIn || isProbingBalance || provider.websiteURL == nil)
+            }
             Divider()
             Button("编辑账号", systemImage: "pencil", action: onEditAccount)
             Button("删除账号", systemImage: "trash", role: .destructive, action: onDeleteAccount)
@@ -957,10 +973,10 @@ private struct ProviderAccountCard: View {
         return "可立即签到，或在签到设置中开启每日自动签到。"
     }
 
-    private func checkIn() {
+    private func checkIn(retryUnconfirmed: Bool = false) {
         Task { @MainActor in
             do {
-                try await store.checkIn(providerID: provider.id, accountID: account.id)
+                try await store.checkIn(providerID: provider.id, accountID: account.id, retryUnconfirmed: retryUnconfirmed)
             } catch {
                 errorMessage = error.localizedDescription
                 showsError = true

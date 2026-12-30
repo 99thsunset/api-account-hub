@@ -4,6 +4,39 @@ function installPortalCheckIn(expectedOrigin) {
     const loginTriggeredCheckIn = ['agentrouter.org', 'ps.air-outer.com']
         .some((host) => portalHost === host || portalHost.endsWith(`.${host}`));
     const openMindsPortal = expectedOrigin === 'https://openminds.one';
+    const agentRouterReceiptKey = '__iApiAgentRouterCheckInReceipt';
+    const agentRouterLoginRequest = (url, method) => loginTriggeredCheckIn && url && (
+        method === 'GET' && url.pathname === '/api/oauth/github'
+        || method === 'POST' && url.pathname === '/api/user/login'
+    );
+    const agentRouterStatus = () => {
+        if (!loginTriggeredCheckIn) return null;
+        try {
+            const receipt = JSON.parse(window.localStorage.getItem(agentRouterReceiptKey) || 'null');
+            const user = JSON.parse(window.localStorage.getItem('user') || 'null');
+            if (!user?.id || receipt?.userID !== String(user.id) || receipt.date !== new Date().toDateString()) return null;
+            return receipt.checkedIn === true ? 'alreadyCompleted' : receipt.checkedIn === false ? 'creditNotClaimed' : null;
+        } catch (_) {
+            return null;
+        }
+    };
+    const rememberAgentRouterReceipt = (url, method, status, body) => {
+        if (!agentRouterLoginRequest(url, method) || status < 200 || status >= 300
+            || body?.success !== true || body.message === 'bind' || typeof body.data?.checked_in !== 'boolean') return;
+        const id = body.data.id;
+        if (!(Number.isSafeInteger(id) && id > 0 || typeof id === 'string' && id.trim() && id.length <= 100)) return;
+        try {
+            const receipt = { userID: String(id), date: new Date().toDateString(), checkedIn: body.data.checked_in };
+            let previous;
+            try { previous = JSON.parse(window.localStorage.getItem(agentRouterReceiptKey) || 'null'); }
+            catch (_) { /* A fresh server receipt replaces malformed local data. */ }
+            if (previous?.userID === receipt.userID && previous.date === receipt.date && previous.checkedIn === true) return;
+            // Keep only the dated outcome, never the login response or its credentials.
+            window.localStorage.setItem(agentRouterReceiptKey, JSON.stringify(receipt));
+        } catch (_) {
+            // Unavailable storage must leave recovery unconfirmed.
+        }
+    };
 
     // Session headers stay inside this account's WebView and are never sent to Swift.
     const sessionHeaders = {};
@@ -38,7 +71,12 @@ function installPortalCheckIn(expectedOrigin) {
         const method = String(init?.method || input?.method || 'GET').toUpperCase();
         const headers = new Headers(init?.headers || input?.headers || {});
         const promise = originalFetch.apply(this, arguments);
-        promise.then((response) => rememberHeaders(url, method, headers, response.status)).catch(() => {});
+        promise.then(async (response) => {
+            rememberHeaders(url, method, headers, response.status);
+            if (agentRouterLoginRequest(url, method)) {
+                rememberAgentRouterReceipt(url, method, response.status, await readJSON(response.clone()));
+            }
+        }).catch(() => { /* Observing a receipt must not change the portal's request result. */ });
         return promise;
     };
     XMLHttpRequest.prototype.open = function(method, url) {
@@ -54,6 +92,15 @@ function installPortalCheckIn(expectedOrigin) {
         const request = requests.get(this);
         if (request) this.addEventListener('load', () => {
             rememberHeaders(request.url, request.method, request.headers, this.status);
+            if (!agentRouterLoginRequest(request.url, request.method)) return;
+            try {
+                let body;
+                if (this.responseType === 'json') body = this.response;
+                else if ((!this.responseType || this.responseType === 'text') && this.responseText.length <= 256000) {
+                    body = JSON.parse(this.responseText);
+                }
+                rememberAgentRouterReceipt(request.url, request.method, this.status, body);
+            } catch (_) { /* An unreadable response cannot establish a check-in receipt. */ }
         }, { once: true });
         return originalSend.apply(this, arguments);
     };
@@ -297,6 +344,11 @@ function installPortalCheckIn(expectedOrigin) {
     const verify = async (prefix) => {
         if (cancelled) return result('uncertain');
         if (location.origin !== expectedOrigin || requiresLogin()) return result('uncertain', { issue: 'needsLogin' });
+        if (loginTriggeredCheckIn) {
+            if (agentRouterStatus() === 'alreadyCompleted') return result('alreadyCompleted');
+            // This profile read diagnoses an expired session; its cached flags do not prove a daily grant.
+            return unconfirmed(null, await request('/api/user/self'));
+        }
         if (openMindsPortal) {
             const response = await request('/claim/api/status');
             if (openMindsState(response) === 'alreadyCompleted') return result('alreadyCompleted', openMindsBalance(response.body));
@@ -312,6 +364,9 @@ function installPortalCheckIn(expectedOrigin) {
 
     const background = async (prefix) => {
         if (location.origin !== expectedOrigin || requiresLogin()) return result('needsLogin');
+        if (loginTriggeredCheckIn) {
+            return result(agentRouterStatus() === 'alreadyCompleted' ? 'alreadyCompleted' : 'requiresRelogin');
+        }
         if (openMindsPortal) return claimOpenMinds();
         const state = await readStatus(prefix);
         if (state.status !== 'ready') return state;
@@ -365,6 +420,9 @@ function installPortalCheckIn(expectedOrigin) {
 
     const page = async (selector, allowNavigation) => {
         if (location.origin !== expectedOrigin || requiresLogin()) return result('needsLogin');
+        if (loginTriggeredCheckIn) {
+            return result(agentRouterStatus() === 'alreadyCompleted' ? 'alreadyCompleted' : 'requiresRelogin');
+        }
         if (openMindsPortal) {
             if (cancelled) return result('uncertain');
             if (location.pathname !== '/claim/') {
@@ -433,5 +491,5 @@ function installPortalCheckIn(expectedOrigin) {
             headers: { ...sessionHeaders, Accept: 'application/json' }, signal
         });
     };
-    window.__iApiCheckIn = { background, page, verify, cancel, syncGet };
+    window.__iApiCheckIn = { background, page, verify, cancel, syncGet, agentRouterStatus };
 }

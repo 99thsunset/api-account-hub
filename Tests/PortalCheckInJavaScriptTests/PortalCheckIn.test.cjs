@@ -23,10 +23,22 @@ function harness(routes = {}, elements = {}, origin = 'https://portal.example') 
         open() {}
         setRequestHeader() {}
         send() {}
-        addEventListener() {}
+        addEventListener(event, listener) { if (event === 'load') this.onLoad = listener; }
+        respond(status, body, responseType = '') {
+            this.status = status;
+            this.responseType = responseType;
+            this.response = body;
+            this.responseText = JSON.stringify(body);
+            this.onLoad?.();
+        }
     }
+    const storage = new Map(Object.entries(elements.localStorage || {}));
     const window = {
-        localStorage: { getItem: (key) => elements.localStorage?.[key] ?? null },
+        localStorage: {
+            getItem: (key) => storage.get(key) ?? null,
+            setItem: (key, value) => storage.set(key, value),
+            removeItem: (key) => storage.delete(key)
+        },
         sessionStorage: { getItem: (key) => elements.sessionStorage?.[key] ?? null },
         fetch: async (input, init = {}) => {
             const url = new URL(String(input), location.href);
@@ -49,7 +61,7 @@ function harness(routes = {}, elements = {}, origin = 'https://portal.example') 
     };
     vm.runInNewContext(source, context);
     context.installPortalCheckIn(location.origin);
-    return { api: window.__iApiCheckIn, calls, location, window };
+    return { api: window.__iApiCheckIn, calls, location, window, storage, XHR: FakeXHR };
 }
 
 function control(text, onClick = () => {}, tag = 'button') {
@@ -385,10 +397,82 @@ test('AgentRouter explains that a GitHub re-login triggers daily credit on suppo
         const result = await api.background('');
         assert.equal(result.status, 'requiresRelogin');
         assert.equal(result.allowPageFallback, undefined);
-        assert.equal(calls.some((call) => call.method === 'POST'), false);
+        assert.equal(calls.length, 0, 'login-triggered credit must not probe unrelated check-in APIs');
 
         const page = harness({}, {}, origin);
         assert.equal((await page.api.page('', true)).status, 'requiresRelogin');
+    }
+});
+
+test('AgentRouter dated login receipts recover check-in without replaying OAuth or trusting an old cached flag', async () => {
+    const origin = 'https://agentrouter.org';
+    const receiptKey = '__iApiAgentRouterCheckInReceipt';
+    let clicks = 0;
+    const { api, window, storage, calls } = harness({
+        'GET /api/oauth/github': { status: 200, body: { success: true, data: { id: 42, checked_in: true, access_token: 'synthetic-private-token' } } }
+    }, { localStorage: { user: JSON.stringify({ id: 42, checked_in: true }) }, controls: [control('签到', () => clicks++)] }, origin);
+    assert.equal((await api.verify('')).status, 'uncertain', 'an undated cached flag cannot confirm today');
+    const response = await window.fetch('/api/oauth/github?code=synthetic-code&state=synthetic-state');
+    await response.json();
+    await new Promise(setImmediate);
+    const receipt = JSON.parse(storage.get(receiptKey));
+    assert.deepEqual(receipt, { userID: '42', date: new Date().toDateString(), checkedIn: true });
+    assert.equal(JSON.stringify(receipt).includes('synthetic-'), false);
+    // Portal refreshes may replace user data with a profile lacking the callback flag.
+    storage.set('user', JSON.stringify({ id: 42 }));
+    assert.equal((await api.verify('')).status, 'alreadyCompleted');
+    assert.equal((await api.background('')).status, 'alreadyCompleted');
+    assert.equal((await api.page('', true)).status, 'alreadyCompleted');
+    assert.equal(clicks, 0);
+    assert.equal(calls.filter((call) => call.path === '/api/oauth/github').length, 1);
+    assert.ok(calls.every((call) => call.method === 'GET' && ['/api/oauth/github', '/api/user/self'].includes(call.path)));
+    storage.set('user', JSON.stringify({ id: 99, checked_in: true }));
+    assert.equal((await api.verify('')).status, 'uncertain', 'another website identity cannot reuse the receipt');
+    storage.set('user', JSON.stringify({ id: 42 }));
+    const yesterday = new Date(Date.now() - 86400000).toDateString();
+    storage.set(receiptKey, JSON.stringify({ ...receipt, date: yesterday }));
+    assert.equal((await api.verify('')).status, 'uncertain');
+    assert.equal((await api.background('')).status, 'requiresRelogin');
+});
+
+test('AgentRouter observes Axios login receipts and keeps a confirmed daily grant after a second login', async () => {
+    for (const responseType of ['', 'text', 'json']) {
+        const { api, storage, XHR } = harness({}, { localStorage: { user: JSON.stringify({ id: 7 }) } }, 'https://ps.air-outer.com');
+        const login = (checked_in) => {
+            const xhr = new XHR();
+            xhr.open('POST', '/api/user/login');
+            xhr.send();
+            xhr.respond(200, { success: true, data: { id: 7, checked_in } }, responseType);
+        };
+        login(false);
+        assert.equal((await api.verify('')).status, 'uncertain');
+        login(true);
+        assert.equal((await api.verify('')).status, 'alreadyCompleted');
+        login(false);
+        assert.equal((await api.verify('')).status, 'alreadyCompleted');
+        const reloaded = harness({}, { localStorage: Object.fromEntries(storage) }, 'https://ps.air-outer.com');
+        assert.equal((await reloaded.api.verify('')).status, 'alreadyCompleted');
+    }
+});
+
+test('AgentRouter rejects failed, unrelated and malformed login receipts', async () => {
+    for (const [path, method, status, body] of [
+        ['/api/oauth/github', 'GET', 500, { success: true, data: { id: 42, checked_in: true } }],
+        ['/api/oauth/github', 'GET', 200, { success: false, data: { id: 42, checked_in: true } }],
+        ['/api/oauth/github', 'GET', 200, { success: true, message: 'bind', data: { id: 42, checked_in: true } }],
+        ['/api/oauth/github', 'GET', 200, { success: true, data: { id: 42, checked_in: 'true' } }],
+        ['/api/oauth/github', 'GET', 200, { success: true, data: { checked_in: true } }],
+        ['/api/user/self', 'GET', 200, { success: true, data: { id: 42, checked_in: true } }],
+        ['/api/oauth/github', 'POST', 200, { success: true, data: { id: 42, checked_in: true } }],
+        ['https://other.example/api/oauth/github', 'GET', 200, { success: true, data: { id: 42, checked_in: true } }]
+    ]) {
+        const route = method + ' ' + new URL(path, 'https://agentrouter.org').pathname;
+        const { api, window, storage } = harness({ [route]: { status, body } },
+            { localStorage: { user: JSON.stringify({ id: 42 }) } }, 'https://agentrouter.org');
+        await (await window.fetch(path, { method })).json();
+        await new Promise(setImmediate);
+        assert.equal((await api.verify('')).status, 'uncertain', `${method} ${path}`);
+        assert.equal(storage.has('__iApiAgentRouterCheckInReceipt'), false);
     }
 });
 
@@ -500,7 +584,7 @@ test('verification handles stale and confirmed states across protocols without a
 
 test('recovery keeps login and network errors pending and refuses OAuth or page fallback', async () => {
     for (const [route, issue] of [[{ status: 401 }, 'needsLogin'], [{ status: 504 }, 'networkTimeout'], [{ status: 404 }, undefined]]) {
-        const { api, calls } = harness({ 'GET /api/user/checkin': route }, {}, 'https://agentrouter.org');
+        const { api, calls } = harness({ 'GET /api/user/self': route }, {}, 'https://agentrouter.org');
         const result = await api.verify('');
         assert.equal(result.status, 'uncertain');
         assert.equal(result.issue, issue);

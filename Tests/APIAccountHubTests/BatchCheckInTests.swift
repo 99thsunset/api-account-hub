@@ -23,6 +23,35 @@ final class BatchCheckInTests: XCTestCase {
     }
 
     @MainActor
+    func testBatchRelogsOnlySelectedAgentRouterAccountsAndSkipsConfirmedClaims() async throws {
+        let pending = AccountCheckInRecord(attemptedAt: .now, status: .uncertain)
+        let retry = ProviderAccount(name: "待重新登录", checkInRecord: pending)
+        let verify = ProviderAccount(name: "仅核验", checkInRecord: pending)
+        let completed = ProviderAccount(
+            name: "今日已领取", checkInRecord: AccountCheckInRecord(attemptedAt: .now, completedAt: .now, status: .succeeded)
+        )
+        let other = ProviderAccount(name: "其他站点待核验", checkInRecord: pending)
+        let service = BatchTestService()
+        service.statuses[verify.id] = .uncertain
+        service.statuses[other.id] = .uncertain
+        let store = AccountStore(metadataStore: BatchTestMetadata(providers: [
+            RelayProvider(name: "AgentRouter", baseURL: "https://agentrouter.org/v1", websiteURL: "https://agentrouter.org",
+                          accounts: [retry, verify, completed]),
+            RelayProvider(name: "其他站点", baseURL: "https://other.example/v1", websiteURL: "https://other.example", accounts: [other])
+        ]), secretVault: BatchTestVault(), checkInService: service)
+
+        try store.startBatchCheckIn(accountIDs: [retry.id, verify.id, completed.id, other.id],
+                                    retryUnconfirmedAccountIDs: [retry.id, completed.id, other.id])
+        try await waitUntil { store.batchCheckInProgress?.isRunning == false }
+
+        XCTAssertEqual(service.accountIDs, [retry.id, verify.id, other.id])
+        XCTAssertEqual(service.verifications, [false, true, true])
+        XCTAssertEqual(service.oauthAccountIDs, [retry.id])
+        XCTAssertEqual(store.batchCheckInProgress?.items.map(\.state),
+                       [.completed(.succeeded), .completed(.uncertain), .completed(.alreadyCompleted), .completed(.uncertain)])
+    }
+
+    @MainActor
     func testBatchUsesSelectedAccountsAcrossSitesAndSkipsCompletedAccounts() async throws {
         let first = ProviderAccount(name: "站点 A 账号")
         let completed = ProviderAccount(
@@ -162,6 +191,7 @@ final class BatchCheckInTests: XCTestCase {
 private final class BatchTestService: PortalCheckInPerforming {
     var accountIDs: [UUID] = []
     var verifications: [Bool] = []
+    var oauthAccountIDs: [UUID] = []
     var statuses: [UUID: AccountCheckInStatus] = [:]
     var failAccountIDs = Set<UUID>()
     var waitForCancellation = false
@@ -178,6 +208,7 @@ private final class BatchTestService: PortalCheckInPerforming {
     ) async throws -> AccountCheckInResult {
         accountIDs.append(accountID)
         verifications.append(verifyOnly)
+        if githubCredentials != nil { oauthAccountIDs.append(accountID) }
         activeCalls += 1
         maximumActiveCalls = max(maximumActiveCalls, activeCalls)
         defer { activeCalls -= 1 }

@@ -231,6 +231,17 @@ function completedToday(account) {
   return isToday(account.checkInRecord?.completedAt);
 }
 
+function requiresCheckInVerification(account) {
+  const record = account.checkInRecord;
+  return ['uncertain', 'creditNotClaimed'].includes(record?.status) && isToday(record.attemptedAt);
+}
+
+function isAgentRouterWebsite(websiteURL) {
+  if (!websiteURL) return false;
+  const hostname = new URL(websiteURL).hostname;
+  return ['agentrouter.org', 'ps.air-outer.com'].some((host) => hostname === host || hostname.endsWith(`.${host}`));
+}
+
 function accountMatches(provider, account, query, scope) {
   if (scope === 'pending' && (!provider.websiteURL || completedToday(account))) return false;
   if (scope === 'noEnabledKey' && account.keys.some((key) => key.isEnabled)) return false;
@@ -516,6 +527,7 @@ function accountSection(p, a) {
   const record = a.checkInRecord;
   const completed = completedToday(a);
   const attemptToday = isToday(record?.attemptedAt);
+  const retryAvailable = !completed && requiresCheckInVerification(a) && isAgentRouterWebsite(p.websiteURL);
   const badge = completed ? '今日已签到' : attemptToday ? checkInTitle(record) : '今日待签到';
   const badgeClass = completed ? 'success' : !attemptToday ? ''
     : ['failed', 'needsLogin', 'needsGitHubCredentials'].includes(record.status) ? 'error' : 'warning';
@@ -523,7 +535,7 @@ function accountSection(p, a) {
     <span class="account-balance">${icon('wallet')}${a.balance == null ? '余额未同步' : `余额 ${e(balanceValue(a.balance))} ${e(a.balanceUnit)}`}</span><span class="badge ${running ? 'busy' : badgeClass}">${e(running || (p.websiteURL ? badge : '请补充官网地址'))}</span></summary><div class="account-body">
     <div class="account-meta"><span>登录账号 <strong>${e(a.loginUsername || '未设置')}</strong></span><span>站点模型 <strong>${a.syncedModels.length}</strong></span></div>
     <div class="account-toolbar"><div class="actions primary-account-actions">${button('openPortal', icon('globe') + '网页登录', ids, '', !!running || !p.websiteURL)}${button('sync', icon('refresh') + '同步数据', ids, '', !!running || !p.websiteURL)}${button('checkIn', icon('check') + '签到', ids, '', completed || !!running || !p.websiteURL)}</div>
-      <details class="account-actions-menu"><summary>更多操作</summary><div class="menu-actions">${button('probeBalance', '探测余额', ids, 'small', !!running || !p.websiteURL)}${button('copyUsername', '复制账号', ids, 'small quiet', !a.loginUsername)}${button('copyPassword', '复制密码', ids, 'small quiet', !a.hasLoginPassword)}${button('editAccount', '账号设置', ids, 'small', busy())}</div></details>
+      <details class="account-actions-menu"><summary>更多操作</summary><div class="menu-actions">${retryAvailable ? button('retryCheckIn', '重新登录领取额度…', ids, 'small', !!running) : ''}${button('probeBalance', '探测余额', ids, 'small', !!running || !p.websiteURL)}${button('copyUsername', '复制账号', ids, 'small quiet', !a.loginUsername)}${button('copyPassword', '复制密码', ids, 'small quiet', !a.hasLoginPassword)}${button('editAccount', '账号设置', ids, 'small', busy())}</div></details>
     </div>
     <div class="key-controls"><label class="search">${icon('search')}<input type="search" placeholder="按 Key 名称搜索" aria-label="${e(a.name)}的 Key 搜索" data-key-search="${a.id}" data-focus="search-${a.id}" value="${e(filter.search)}"></label><select aria-label="按 Key 状态筛选" data-key-filter="${a.id}" data-focus="filter-${a.id}"><option value="all"${filter.enabled === 'all' ? ' selected' : ''}>全部状态</option><option value="enabled"${filter.enabled === 'enabled' ? ' selected' : ''}>仅已启用</option><option value="disabled"${filter.enabled === 'disabled' ? ' selected' : ''}>仅已停用</option></select><div class="actions">${button('batchProbe', `批量测试 ${selectedCount}`, ids, 'small', !selectedCount || busy())}${button('addKey', icon('plus') + '添加 Key', ids, 'small primary', busy())}</div></div>
     ${keys.length ? `<div class="table-wrap"><table><thead><tr><th><input type="checkbox" aria-label="选择当前可见的已启用 Key" data-select-all="${a.id}"${!enabledKeys.length ? ' disabled' : selectedCount === enabledKeys.length ? ' checked' : ''}></th><th>名称 / 密钥</th><th>状态</th><th>最近测试</th><th>操作</th></tr></thead><tbody>${keys.map((k) => keyRow(p, a, k)).join('')}</tbody></table></div>`
@@ -619,9 +631,7 @@ function accountForm(ids) {
   const { provider, account: a } = find(ids);
   const s = a?.checkInSettings || { hour: 9, minute: 0, mode: 'automatic' };
   const autoLogin = provider.websiteURL && ['https://aiapi.52pojie.xyz', 'https://jarvisai.to'].includes(new URL(provider.websiteURL).origin);
-  const github = provider.websiteURL && ['agentrouter.org', 'ps.air-outer.com'].some((host) => {
-    const h = new URL(provider.websiteURL).hostname; return h === host || h.endsWith(`.${host}`);
-  });
+  const github = isAgentRouterWebsite(provider.websiteURL);
   const clear = (key, label, exists) => exists ? `<label class="check-label clear-secret"><input type="checkbox" name="${key}">${label}</label>` : '';
   showDialog({ kind: 'saveAccount', ...ids }, a ? '账号设置' : '添加账号',
     field('name', '账号名称', a?.name, { required: true, maxLength: 500 }) + field('loginUsername', '登录账号', a?.loginUsername, { maxLength: 1000 })
@@ -670,6 +680,10 @@ function batchDialog(providerID) {
         <span id="batchSelection" aria-live="polite"></span>
       </div>
       <p id="batchEmpty" class="helper" hidden>没有匹配的结果，请调整搜索条件。</p>
+      <div id="batchAgentRouterRetryOption" hidden>
+        <label class="check-label"><input type="checkbox" id="batchAgentRouterRetry" checked><span id="batchAgentRouterRetryLabel"></span></label>
+        <p class="helper">会先退出这些账号的官网会话，再重新登录。取消勾选可只核验结果。</p>
+      </div>
     </div>
     <section class="batch-progress-hero" id="batchProgressHero" hidden>
       <div id="batchAnimation"></div>
@@ -702,6 +716,8 @@ function updateBatchSelection(action) {
   let hidden = 0;
   let visible = 0;
   let eligible = 0;
+  let retryCount = 0;
+  const retryEnabled = $('#batchAgentRouterRetry').checked;
   for (const input of document.querySelectorAll('[name="batchAccount"]')) {
     const { provider, account } = find({ providerID: input.dataset.provider, accountID: input.value });
     const show = account && (matches(provider.name, query) || accountMatches(provider, account, query, 'all'));
@@ -710,8 +726,16 @@ function updateBatchSelection(action) {
     if (show && !input.disabled) eligible++;
     if (action === 'select') input.checked = show && !input.disabled;
     if (action === 'clear') input.checked = false;
+    const pending = Boolean(account && !input.disabled && requiresCheckInVerification(account));
+    const canRetry = pending && isAgentRouterWebsite(provider.websiteURL);
+    input.dataset.retryUnconfirmed = String(canRetry);
+    if (pending) {
+      input.closest('.batch-item').querySelector('.batch-status').textContent = canRetry && retryEnabled
+        ? '待确认 · 重新登录' : '待确认 · 仅核验';
+    }
     if (input.checked) {
       selected++;
+      if (canRetry) retryCount++;
       if (!show) hidden++;
     }
   }
@@ -721,6 +745,9 @@ function updateBatchSelection(action) {
   select.disabled = !eligible;
   $('#batchChoices [data-action="clearBatch"]').disabled = !selected;
   $('#batchSelection').textContent = `已选 ${selected} 个账号` + (hidden ? `，其中 ${hidden} 个在搜索结果外` : '');
+  $('#batchAgentRouterRetryOption').hidden = retryCount === 0;
+  $('#batchAgentRouterRetryLabel').textContent = `为 ${retryCount} 个待确认的 AgentRouter 账号重新登录领取`;
+  $('#dialogSubmit').textContent = retryCount && retryEnabled ? '签到并重登' : '开始签到';
   $('#dialogError').textContent = '';
 }
 
@@ -730,7 +757,8 @@ async function performBatchCheckIn() {
     providerID: v.dataset.provider,
     providerName: v.dataset.providerName,
     accountID: v.value,
-    accountName: v.dataset.accountName
+    accountName: v.dataset.accountName,
+    retryUnconfirmed: $('#batchAgentRouterRetry').checked && v.dataset.retryUnconfirmed === 'true'
   }));
   if (!items.length) throw new Error('请至少选择一个账号。');
   $('#batchChoices').hidden = true;
@@ -781,7 +809,9 @@ async function performBatchCheckIn() {
         top: batchList.scrollHeight, behavior: checkInMotionPreference.matches ? 'instant' : 'smooth'
       });
       try {
-        const result = await invoke('checkIn', { providerID: ids.providerID, accountID: ids.accountID });
+        const result = await invoke('checkIn', {
+          providerID: ids.providerID, accountID: ids.accountID, retryUnconfirmed: ids.retryUnconfirmed
+        });
         statusTarget.textContent = checkInTitle(result);
         statusTarget.title = result.message;
         statusTarget.className = `batch-status ${['succeeded', 'alreadyCompleted'].includes(result.status) ? 'is-complete' : 'is-warning'}`;
@@ -870,6 +900,8 @@ const handlers = {
   deleteProvider: (ids) => confirmDelete('deleteProvider', ids), deleteAccount: (ids) => confirmDelete('deleteAccount', ids), deleteKey: (ids) => confirmDelete('deleteKey', ids),
   closeDialog: () => { if (batchRunning) { batchStop = true; notice('已请求停止，当前账号完成后不再执行后续项。'); } else $('#editor').close(); },
   openPortal: (ids) => invoke('openPortal', ids), sync: (ids) => invoke('sync', ids), checkIn: (ids) => invoke('checkIn', ids), probe: (ids) => invoke('probe', ids),
+  retryCheckIn: (ids) => showDialog({ kind: 'retryCheckIn', ...ids }, '重新登录领取额度？',
+    '<p>将退出此账号的 AgentRouter 会话并重新进行 GitHub 登录，由官网判断是否发放今日额度。</p><p class="helper">请先确认此前的待确认操作未到账；普通签到仍只核验结果。</p>', '重新登录领取额度'),
   probeBalance: (ids) => invoke('probeBalance', ids),
   probeAllBalances: async () => {
     if (balanceProbeBatchRunning) return;
@@ -934,7 +966,11 @@ $('#editorForm').addEventListener('submit', async (event) => {
   }
   $('#dialogSubmit').disabled = true;
   try {
-    if (context.kind === 'saveProvider') {
+    if (context.kind === 'retryCheckIn') {
+      await invoke('checkIn', { ...input, retryUnconfirmed: true });
+      $('#editor').close();
+      return;
+    } else if (context.kind === 'saveProvider') {
       Object.assign(input, { name: value('name'), websiteURL: value('websiteURL'), baseURL: value('baseURL') });
       input.syncSettings = Object.fromEntries(['keysEndpoint', 'keysArrayPath', 'keyNamePath', 'keySecretPath', 'balanceEndpoint', 'balancePath', 'balanceUnitPath', 'modelsEndpoint', 'modelsArrayPath', 'modelNamePath'].map((key) => [key, value(key)]));
     } else if (context.kind === 'saveAccount') {
@@ -1035,7 +1071,7 @@ document.addEventListener('change', async (event) => {
     scopes[target.dataset.scope] = target.value;
     render();
   }
-  if (target.name === 'batchAccount') updateBatchSelection();
+  if (target.name === 'batchAccount' || target.id === 'batchAgentRouterRetry') updateBatchSelection();
   if (target.dataset.keyFilter) {
     const id = target.dataset.keyFilter;
     clearSelectedKeys(id);

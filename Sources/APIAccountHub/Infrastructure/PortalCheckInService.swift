@@ -211,6 +211,7 @@ struct PortalCheckInService: PortalCheckInPerforming {
             return AccountCheckInResult(status: .failed, issue: .browserInitialization)
         }
         if let session { session.allowGitHubOAuth = true }
+        try await waitForLoad(browser)
         _ = try await browser.evaluateJavaScript(script)
 
         var shouldWaitForCurrentOAuth = false
@@ -261,6 +262,7 @@ struct PortalCheckInService: PortalCheckInPerforming {
         for _ in 0..<180 {
             try Task.checkCancellation()
             try await Task.sleep(for: .milliseconds(500))
+            try await waitForLoad(browser)
 
             guard let currentURL = browser.url,
                 let host = currentURL.host?.lowercased()
@@ -348,7 +350,7 @@ struct PortalCheckInService: PortalCheckInPerforming {
         totpCode: String?,
         using browser: WKWebView
     ) async throws -> String {
-        let source = "return JSON.stringify(window.__iApiAgentRouterGitHub.handleGitHubPage(username, password, totpCode));"
+        let source = "return window.__iApiAgentRouterGitHub.handleGitHubPage(username, password, totpCode);"
         return try await browser.callAsyncJavaScript(
             source,
             arguments: [
